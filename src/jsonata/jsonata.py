@@ -2111,6 +2111,10 @@ class Jsonata:
         # this thread while it evaluates, then restore the limit of any enclosing
         # evaluation (e.g. when a custom function evaluates another expression)
         prev_sequence = utils.Utils.set_max_sequence_length(self.sequence)
+        # start the timeout clock and the depth count for this evaluation, then
+        # restore those of any enclosing evaluation that shares the same bounds
+        tb = exec_env.lookup("__timebox")
+        prev_timebox = tb.start() if tb is not None else None
         try:
             # if the input is a JSON array, then wrap it in a singleton sequence so it gets treated as a single input
             if (isinstance(input, list)) and not utils.Utils.is_sequence(input):
@@ -2134,6 +2138,8 @@ class Jsonata:
                 self.populate_message(err)  # possible side-effects on `err`
                 raise err
         finally:
+            if tb is not None:
+                tb.restore(prev_timebox)
             utils.Utils.set_max_sequence_length(prev_sequence)
 
     def assign(self, name: str, value: Optional[Any]) -> None:
