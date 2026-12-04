@@ -22,9 +22,14 @@ class TestTimebox:
         assert expr.evaluate({}, frame) == 2
 
     def test_timeout_ignores_wall_clock(self, monkeypatch):
-        expr = jsonata.Jsonata("$map([1..3], function($v) { $v })", timeout=1000)
+        expr = jsonata.Jsonata("($jump(); $map([1..3], function($v) { $v }))", timeout=1000)
         real = time.time
-        monkeypatch.setattr(time, "time", lambda: real() + 3600)
+
+        # step the wall clock forward by an hour partway through the evaluation
+        def jump():
+            monkeypatch.setattr(time, "time", lambda: real() + 3600)
+
+        expr.register_lambda("jump", jump)
         assert expr.evaluate({}) == [1, 2, 3]
 
     def test_timeout_still_enforced(self):
