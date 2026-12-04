@@ -85,3 +85,12 @@ class TestTimebox:
             release.set()
             t.join(5)
         assert result["value"] == 10
+
+    def test_user_binding_named_like_internal_state(self):
+        assert jsonata.Jsonata("$__timebox").evaluate({}, {"__timebox": 42}) == 42
+        expr = jsonata.Jsonata("$__timebox", timeout=100)
+        assert expr.evaluate({}, {"__timebox": 42}) == 42
+        # the user's variable does not hide the bounds: each evaluation still
+        # starts its own clock
+        time.sleep(0.2)
+        assert expr.evaluate({}, {"__timebox": 42}) == 42

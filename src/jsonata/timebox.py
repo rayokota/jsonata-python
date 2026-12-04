@@ -83,8 +83,6 @@ class Timebox:
 
         expr.set_evaluate_exit_callback(exit_callback)
 
-        expr.bind("__timebox", self)
-
     #
     # Returns the state of the current evaluation on this thread
     #

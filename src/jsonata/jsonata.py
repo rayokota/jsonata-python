@@ -45,11 +45,15 @@ class Jsonata:
         bindings: MutableMapping[str, Any]
         parent: 'Jsonata.Optional[Frame]'
         is_parallel_call: bool
+        # runtime bounds set on this frame (see set_runtime_bounds); kept out of
+        # the bindings so that a user variable cannot shadow it
+        timebox: 'Optional[timebox.Timebox]'
 
         def __init__(self, parent):
             self.bindings = {}
             self.parent = parent
             self.is_parallel_call = False
+            self.timebox = None
 
         def bind(self, name: str, val: Optional[Any]) -> None:
             # A function is not renamed when it is bound: signature errors name
@@ -73,7 +77,18 @@ class Jsonata:
         # @param maxRecursionDepth Max recursion depth
         #         
         def set_runtime_bounds(self, timeout: Optional[int], max_recursion_depth: Optional[int]) -> None:
-            timebox.Timebox(self, timeout, max_recursion_depth)
+            self.timebox = timebox.Timebox(self, timeout, max_recursion_depth)
+
+        #
+        # Returns the runtime bounds of this frame or its nearest ancestor that has any
+        #
+        def find_timebox(self) -> 'Optional[timebox.Timebox]':
+            frame = self
+            while frame is not None:
+                if frame.timebox is not None:
+                    return frame.timebox
+                frame = frame.parent
+            return None
 
         def set_evaluate_entry_callback(self, cb: Callable) -> None:
             self.bind("__evaluate_entry", cb)
@@ -2112,8 +2127,12 @@ class Jsonata:
         # evaluation (e.g. when a custom function evaluates another expression)
         prev_sequence = utils.Utils.set_max_sequence_length(self.sequence)
         # start the timeout clock and the depth count for this evaluation, then
-        # restore those of any enclosing evaluation that shares the same bounds
-        tb = exec_env.lookup("__timebox")
+        # restore those of any enclosing evaluation that shares the same bounds.
+        # Bounds set on a bindings frame take precedence, as its callbacks are
+        # copied into exec_env above
+        tb = bindings.timebox if isinstance(bindings, Jsonata.Frame) else None
+        if tb is None:
+            tb = exec_env.find_timebox()
         prev_timebox = tb.start() if tb is not None else None
         try:
             # if the input is a JSON array, then wrap it in a singleton sequence so it gets treated as a single input
