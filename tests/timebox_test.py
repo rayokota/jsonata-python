@@ -94,3 +94,22 @@ class TestTimebox:
         # starts its own clock
         time.sleep(0.2)
         assert expr.evaluate({}, {"__timebox": 42}) == 42
+
+    @pytest.mark.parametrize("nested_bindings", ["frame", "none", "dict"])
+    def test_reentrant_evaluation_with_frame_bounds(self, nested_bindings):
+        # each evaluation needs a depth of about 35, so together they exceed 50
+        expr = jsonata.Jsonata("($f := function($n) { $n = 0 ? $inner() : 1 + $f($n - 1) }; $f(n))")
+        frame = expr.create_frame()
+        frame.set_runtime_bounds(None, 50)
+        calls = []
+
+        def inner():
+            calls.append(1)
+            if len(calls) > 1:
+                return 0
+            # re-enter the same expression from partway down the recursion
+            bindings = {"frame": frame, "none": None, "dict": {"x": 1}}[nested_bindings]
+            return expr.evaluate({"n": 10}, bindings)
+
+        expr.register_lambda("inner", inner)
+        assert expr.evaluate({"n": 10}, frame) == 20

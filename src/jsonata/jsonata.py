@@ -2112,6 +2112,11 @@ class Jsonata:
             items = bindings.bindings if isinstance(bindings, Jsonata.Frame) else bindings
             for k, v in items.items():
                 exec_env.bind(k, v)
+            # and the runtime bounds that go with the callbacks copied above, so
+            # that an evaluation nested inside this one (whose frames descend
+            # from exec_env) finds them too
+            if isinstance(bindings, Jsonata.Frame) and bindings.timebox is not None:
+                exec_env.timebox = bindings.timebox
         else:
             exec_env = self.environment
         # put the input document into the environment as the root object
@@ -2127,12 +2132,8 @@ class Jsonata:
         # evaluation (e.g. when a custom function evaluates another expression)
         prev_sequence = utils.Utils.set_max_sequence_length(self.sequence)
         # start the timeout clock and the depth count for this evaluation, then
-        # restore those of any enclosing evaluation that shares the same bounds.
-        # Bounds set on a bindings frame take precedence, as its callbacks are
-        # copied into exec_env above
-        tb = bindings.timebox if isinstance(bindings, Jsonata.Frame) else None
-        if tb is None:
-            tb = exec_env.find_timebox()
+        # restore those of any enclosing evaluation that shares the same bounds
+        tb = exec_env.find_timebox()
         prev_timebox = tb.start() if tb is not None else None
         try:
             # if the input is a JSON array, then wrap it in a singleton sequence so it gets treated as a single input
