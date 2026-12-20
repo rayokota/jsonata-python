@@ -1018,6 +1018,9 @@ class DateTimeUtils:
                 else:
                     offset_hours = int(value[0:3])
                     offset_minutes = int(value[3:])
+            # The sign applies to the minutes too, even when the hours are -00.
+            if value.startswith('-'):
+                offset_minutes = -offset_minutes
             return offset_hours * 60 + offset_minutes
 
     class MatcherPartLookup(MatcherPart):
