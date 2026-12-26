@@ -36,3 +36,21 @@ def test_to_millis_timezone_marker(marker, zone, expected):
     picture = "[Y0001]-[M01]-[D01]T[H01]:[m01]:[s01][" + marker + "]"
     expr = jsonata.Jsonata('$toMillis(stamp, picture)')
     assert expr.evaluate({"stamp": "1970-01-01T00:00:00" + zone, "picture": picture}) == expected
+
+
+@pytest.mark.parametrize("stamp, expected", [
+    ("03.04.2025", "2025-04-03"),
+    ("03/04/2025", "2025-03-04"),
+])
+def test_to_millis_distinguishes_date_separators(stamp, expected):
+    expr = jsonata.Jsonata(
+        '$fromMillis($toMillis(stamp, "[D01].[M01].[Y0001]") ?? '
+        '$toMillis(stamp, "[M01]/[D01]/[Y0001]"), "[Y0001]-[M01]-[D01]")'
+    )
+    assert expr.evaluate({"stamp": stamp}) == expected
+
+
+def test_to_millis_literal_parentheses():
+    picture = "[Y0001]([M01])[D01]"
+    expr = jsonata.Jsonata('$toMillis($fromMillis(0, picture), picture)')
+    assert expr.evaluate({"picture": picture}) == 0
