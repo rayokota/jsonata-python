@@ -949,6 +949,8 @@ class DateTimeUtils:
                 regex += "[-+][0-9]+"
                 if separator:
                     regex += part.integerFormat.groupingSeparators[0].character + "[0-9]+"
+                if part.presentation2 == 't':
+                    regex = "(?:Z|" + regex + ")"
                 res = DateTimeUtils.MatcherPartTimeZone(regex, part, separator)
             elif part.integerFormat is not None:
                 res = DateTimeUtils._generate_regex_with_component(part.component, part.integerFormat)
@@ -1004,6 +1006,8 @@ class DateTimeUtils:
             self._separator = separator
 
         def parse(self, value: str) -> int:
+            if value.upper() == 'Z':
+                return 0
             if self._part.component == 'z':
                 value = value[3:]
             offset_hours = 0
