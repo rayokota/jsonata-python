@@ -937,10 +937,7 @@ class DateTimeUtils:
         for part in format_spec.parts:
             res = None
             if part.type == "literal":
-                p = re.compile("[.*+?^${}()|\\[\\]\\\\]")
-
-                regex = re.sub(p, r"\g<0>", part.value)
-                res = DateTimeUtils.MatcherPart(regex)
+                res = DateTimeUtils.MatcherPart(re.escape(part.value))
             elif part.component == 'Z' or part.component == 'z':
                 separator = len(part.integerFormat.groupingSeparators) == 1 and part.integerFormat.regular
                 regex = ""
