@@ -819,7 +819,7 @@ class Jsonata:
         elif op == "/":
             result = lhs / rhs
         elif op == "%":
-            result = int(math.fmod(lhs, rhs))
+            result = math.fmod(lhs, rhs)
         return utils.Utils.convert_number(result)
 
     #
