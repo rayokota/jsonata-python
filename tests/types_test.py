@@ -62,3 +62,9 @@ class TestTypes:
             ]
         }
         assert jsonata.Jsonata('foo[some_attr="some_value"].bar').evaluate(data) == 17
+
+    def test_modulo_keeps_fraction(self):
+        assert jsonata.Jsonata("2.5 % 2").evaluate({}) == 0.5
+        assert jsonata.Jsonata("-7.5 % 2").evaluate({}) == -1.5
+        assert jsonata.Jsonata("7 % 2.5").evaluate({}) == 2
+        assert jsonata.Jsonata("-5 % 3").evaluate({}) == -2
