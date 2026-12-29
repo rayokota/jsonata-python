@@ -38,3 +38,16 @@ class TestArray:
         with pytest.raises(jsonata.JException) as exc_info:
             expr.evaluate(None)
         assert "custom error" in str(exc_info.value)
+
+    def test_distinct_booleans_and_numbers(self):
+        expr = jsonata.Jsonata("$distinct(values).$type($)")
+        data = {"values": [True, 1, 1.0, 0, False, True, False]}
+        assert expr.evaluate(data) == ["boolean", "number", "number", "boolean"]
+
+    def test_distinct_nested_booleans_and_numbers(self):
+        expr = jsonata.Jsonata("$distinct(rows)")
+        rows = [{"v": [1]}, {"v": [True]}, {"v": [True]}, {"v": [1.0]}]
+        result = expr.evaluate({"rows": rows})
+        assert len(result) == 2
+        assert type(result[0]["v"][0]) is int
+        assert result[1]["v"][0] is True
