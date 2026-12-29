@@ -378,7 +378,7 @@ class DateTimeUtils:
         else:
             primary_format = picture[0:semicolon]
             format_modifier = picture[semicolon + 1:]
-            if format_modifier[0] == 'o':
+            if format_modifier.startswith('o'):
                 format.ordinal = True
 
         if primary_format == "A":
@@ -671,7 +671,11 @@ class DateTimeUtils:
             else:
                 component_value = DateTimeUtils._format_integer(int(float(component_value)), marker_spec.integerFormat)
         elif marker_spec.component == 'f':
-            component_value = DateTimeUtils._format_integer(int(float(component_value)), marker_spec.integerFormat)
+            millis = int(float(component_value))
+            if marker_spec.integerFormat.primary == DateTimeUtils.Formats.DECIMAL:
+                component_value = DateTimeUtils._format_fractional_seconds(millis, marker_spec)
+            else:
+                component_value = DateTimeUtils._format_integer(millis, marker_spec.integerFormat)
         elif marker_spec.component == 'Z' or marker_spec.component == 'z':
             offset = offset_hours * 100 + offset_minutes
             # Format the magnitude and add the sign once, so that it is not repeated on the minutes
@@ -700,6 +704,36 @@ class DateTimeUtils:
             if marker_spec.names == DateTimeUtils.TCase.UPPER:
                 component_value = component_value.upper()
         return component_value
+
+    @staticmethod
+    def _format_fractional_seconds(millis: int, marker_spec: SpecPart) -> str:
+        # XPath F&O 9.8.4.5: a decimal fraction is padded and truncated on the right, so 29 ms is .029 with [f1]
+        # and .02 with [f01].
+        picture = marker_spec.presentation1
+        # The empty modifier keeps any semicolon in the picture a grouping separator
+        format = DateTimeUtils._analyse_integer_picture(picture + ";")
+        min_digits = format.mandatoryDigits
+        max_digits = min_digits + format.optionalDigits
+        if marker_spec.width is not None:
+            min_width, max_width = marker_spec.width
+            if min_width is not None:
+                min_digits = max(min_digits, min_width)
+            max_digits = max(max_digits, min_digits)
+            if max_width is not None:
+                max_digits = max(max_digits, max_width)
+        elif len(picture) == 1:
+            max_digits = 3  # a single digit allows the full millisecond precision
+
+        fraction = str(millis).zfill(3).rstrip("0").ljust(min_digits, "0")[:max_digits]
+        digits = [chr(format.zeroCode + int(digit)) for digit in fraction]
+        # Grouping separators are placed by counting digits from the left
+        position = 0
+        for character in picture:
+            if character == "#" or format.zeroCode <= ord(character) <= format.zeroCode + 9:
+                position += 1
+            elif position < len(digits):
+                digits[position] = character + digits[position]
+        return "".join(digits)
 
     @staticmethod
     def _get_datetime_fragment(date: datetime.datetime, component: str) -> str:
@@ -886,7 +920,7 @@ class DateTimeUtils:
             time_a = DateTimeUtils._is_type(tm_a, mask)
             time_b = not time_a and DateTimeUtils._is_type(tm_b, mask)
 
-            date_comps = "YB" if date_b else "XxwF" if date_c else "XWF" if date_d else "YMD"
+            date_comps = "Yd" if date_b else "XxwF" if date_c else "XWF" if date_d else "YMD"
             time_comps = "Phmsf" if time_b else "Hmsf"
             comps = date_comps + time_comps
 
@@ -961,32 +995,33 @@ class DateTimeUtils:
                 if part.presentation2 == 't':
                     regex = "(?:Z|" + regex + ")"
                 res = DateTimeUtils.MatcherPartTimeZone(regex, part, separator)
+            elif part.component == 'f' and part.integerFormat is not None:
+                res = DateTimeUtils.MatcherPartFraction("[0-9]+")
             elif part.integerFormat is not None:
                 res = DateTimeUtils._generate_regex_with_component(part.component, part.integerFormat)
             else:
                 regex = "[a-zA-Z]+"
+                # The names are matched in any case, so [MN] and [Mn] read APRIL and april
                 lookup = {}
                 if part.component == 'M' or part.component == 'x':
                     i = 0
                     while i < len(DateTimeUtils._months):
                         if part.width is not None and part.width[1] is not None:
-                            lookup[DateTimeUtils._months[i][0:part.width[1]]] = i + 1
+                            lookup[DateTimeUtils._months[i][0:part.width[1]].lower()] = i + 1
                         else:
-                            lookup[DateTimeUtils._months[i]] = i + 1
+                            lookup[DateTimeUtils._months[i].lower()] = i + 1
                         i += 1
                 elif part.component == 'F':
                     i = 1
                     while i < len(DateTimeUtils._days):
                         if part.width is not None and part.width[1] is not None:
-                            lookup[DateTimeUtils._days[i][0:part.width[1]]] = i
+                            lookup[DateTimeUtils._days[i][0:part.width[1]].lower()] = i
                         else:
-                            lookup[DateTimeUtils._days[i]] = i
+                            lookup[DateTimeUtils._days[i].lower()] = i
                         i += 1
                 elif part.component == 'P':
                     lookup["am"] = 0
-                    lookup["AM"] = 0
                     lookup["pm"] = 1
-                    lookup["PM"] = 1
                 else:
                     raise RuntimeError(constants.Constants.ERR_MSG_INVALID_NAME_MODIFIER.format(part.component))
                 res = DateTimeUtils.MatcherPartLookup(regex, lookup)
@@ -1039,6 +1074,12 @@ class DateTimeUtils:
                 offset_minutes = int(value[-2:])
             return sign * (offset_hours * 60 + offset_minutes)
 
+    class MatcherPartFraction(MatcherPart):
+
+        def parse(self, value: str) -> int:
+            # A decimal fraction: 5 is 500 ms. Digits after the third are ignored.
+            return int(value[:3].ljust(3, "0"))
+
     class MatcherPartLookup(MatcherPart):
         _lookup: dict[str, int]
 
@@ -1047,7 +1088,7 @@ class DateTimeUtils:
             self._lookup = lookup
 
         def parse(self, value: str) -> int:
-            return self._lookup[value]
+            return self._lookup[value.lower()]
 
     @staticmethod
     def _generate_regex_with_component(component: Optional[str], format_spec: Optional[Format]) -> MatcherPart:

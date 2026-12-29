@@ -122,3 +122,57 @@ def test_to_millis_rejects_trailing_line_break(marker):
     picture = "[Y0001]-[M01]-[D01]T[H01]:[m01]:[s01][" + marker + "]"
     assert expr.evaluate({"stamp": "2020-09-09T08:00:00+05:30", "picture": picture}) == 1599618600000
     assert expr.evaluate({"stamp": "2020-09-09T08:00:00+05:30\n", "picture": picture}) is None
+
+
+@pytest.mark.parametrize("millis, picture, expected", [
+    (29, "[f1]", "029"),
+    (29, "[f]", "029"),
+    (29, "[f01]", "02"),
+    (29, "[f001]", "029"),
+    (500, "[f1]", "5"),
+    (0, "[f1]", "0"),
+    (500, "[f01]", "50"),
+    (999, "[f01]", "99"),
+    (50, "[f1,1-1]", "0"),
+    (33, "[f1,4]", "0330"),
+    (5, "[f1,1-3]", "005"),
+    (500, "[f01,*-3]", "50"),
+    (33, "[f0#]", "03"),
+    (500, "[f0#]", "5"),
+    (33, "[f000001]", "033000"),
+    (-1, "[s].[f01]", "59.99"),
+    (33, "[f0'00]", "0'33"),
+    (33, "[f0'0]", "0'3"),
+    (500, "[f0'#:#]", "5"),
+    (33, "[f\u0660\u0661]", "\u0660\u0663"),
+])
+def test_from_millis_fractional_seconds(millis, picture, expected):
+    data = {"millis": millis, "picture": picture}
+    assert jsonata.Jsonata('$fromMillis(millis, picture)').evaluate(data) == expected
+
+
+@pytest.mark.parametrize("marker", ["f1", "f01", "f001"])
+@pytest.mark.parametrize("digits, millis", [("5", 500), ("05", 50), ("029", 29), ("123456", 123)])
+def test_to_millis_fractional_seconds(digits, millis, marker):
+    data = {"stamp": "2020-09-09 00:00:00." + digits,
+            "picture": "[Y0001]-[M01]-[D01] [H01]:[m01]:[s01].[" + marker + "]"}
+    assert jsonata.Jsonata('$toMillis(stamp, picture)').evaluate(data) == 1599609600000 + millis
+
+
+def test_to_millis_day_of_year_with_time():
+    expr = jsonata.Jsonata("$toMillis('2024-060T12:34:56', '[Y0001]-[d001]T[H01]:[m01]:[s01]')")
+    assert expr.evaluate(None) == 1709210096000
+    with pytest.raises(Exception):
+        jsonata.Jsonata("$toMillis('2024-060T34:56', '[Y0001]-[d001]T[m01]:[s01]')").evaluate(None)
+
+
+@pytest.mark.parametrize("stamp, picture, expected", [
+    ("27 APRIL 2008", "[D1] [MN] [Y0001]", 1209254400000),
+    ("27 april 2008", "[D1] [Mn] [Y0001]", 1209254400000),
+    ("2 FEB 2012", "[D1] [MN,3-3] [Y0001]", 1328140800000),
+    ("MONDAY 2 APRIL 2018", "[FN] [D1] [MN] [Y0001]", 1522627200000),
+    ("2 April 2018 2 Pm", "[D1] [MNn] [Y0001] [h] [P]", 1522677600000),
+])
+def test_to_millis_names_in_any_case(stamp, picture, expected):
+    data = {"stamp": stamp, "picture": picture}
+    assert jsonata.Jsonata('$toMillis(stamp, picture)').evaluate(data) == expected
