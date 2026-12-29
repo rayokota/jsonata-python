@@ -1574,7 +1574,7 @@ class Jsonata:
             "match": m.group(),
             "start": m.start(),
             "end": m.end(),
-            "groups": [m.group()],
+            "groups": list(m.groups()),
             "next": Jsonata.JLambda(lambda: Jsonata._regex_closure(iterator))
         }
 
