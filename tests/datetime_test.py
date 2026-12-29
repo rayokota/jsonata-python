@@ -54,3 +54,23 @@ def test_to_millis_literal_parentheses():
     picture = "[Y0001]([M01])[D01]"
     expr = jsonata.Jsonata('$toMillis($fromMillis(0, picture), picture)')
     assert expr.evaluate({"picture": picture}) == 0
+
+
+@pytest.mark.parametrize("stamp, expected", [
+    ("1970-01-01T00:00:01.001+00:00", 1001),
+    ("1969-12-31T23:59:58.999+00:00", -1001),
+    ("2004-07-01T05:30:00.001+05:30", 1088640000001),
+])
+def test_to_millis_preserves_milliseconds(stamp, expected):
+    picture = "[Y0001]-[M01]-[D01]T[H01]:[m01]:[s01].[f001][Z01:01]"
+    data = {"stamp": stamp, "picture": picture}
+    assert jsonata.Jsonata('$toMillis(stamp)').evaluate(data) == expected
+    assert jsonata.Jsonata('$toMillis(stamp, picture)').evaluate(data) == expected
+
+
+@pytest.mark.parametrize("stamp, expected", [
+    ("1970-01-01T00:00:00.001999", 1),
+    ("1969-12-31T23:59:59.998001", -1),
+])
+def test_to_millis_truncates_toward_zero(stamp, expected):
+    assert jsonata.Jsonata('$toMillis(stamp)').evaluate({"stamp": stamp}) == expected
