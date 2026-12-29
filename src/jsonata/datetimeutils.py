@@ -824,6 +824,13 @@ class DateTimeUtils:
         return int((end - start).total_seconds() / (7 * 24 * 60 * 60) + 1)
 
     @staticmethod
+    def _epoch_millis(value: datetime.datetime) -> int:
+        delta = value - datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+        # Avoid floating-point seconds and truncate fractional milliseconds toward zero.
+        millis = abs(delta) // datetime.timedelta(milliseconds=1)
+        return -millis if delta.days < 0 else millis
+
+    @staticmethod
     def parse_datetime(timestamp: Optional[str], picture: str) -> Optional[int]:
         format_spec = DateTimeUtils._analyse_datetime_picture(picture)
         match_spec = DateTimeUtils._generate_regex(format_spec)
@@ -919,12 +926,12 @@ class DateTimeUtils:
                     components['H'] = components['H'] + 12
             cal = datetime.datetime(components['Y'], components['M'] + 1, components['D'], components['H'],
                                     components['m'], components['s'], components['f'] * 1000, datetime.timezone.utc)
-            millis = cal.timestamp() * 1000
+            millis = DateTimeUtils._epoch_millis(cal)
             if components.get('Z') is not None:
                 millis -= components['Z'] * 60 * 1000
             elif components.get('z') is not None:
                 millis -= components['z'] * 60 * 1000
-            return int(millis)
+            return millis
         return None
 
     @staticmethod

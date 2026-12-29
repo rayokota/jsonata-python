@@ -2166,7 +2166,7 @@ class Functions:
                 dt = datetime.datetime.fromisoformat(timestamp)
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=datetime.timezone.utc)
-            return int(dt.timestamp() * 1000)
+            return datetimeutils.DateTimeUtils._epoch_millis(dt)
             # try:
             #     size = len(timestamp)
             #     if size > 5:
