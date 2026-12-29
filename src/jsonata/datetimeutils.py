@@ -596,8 +596,8 @@ class DateTimeUtils:
                             if w >= 2:
                                 def_.n = w
                 if def_.component == 'Z' or def_.component == 'z':
+                    # an offset has no ordinal form, so the 'o' modifier is ignored
                     def_.integerFormat = DateTimeUtils._analyse_integer_picture(def_.presentation1)
-                    def_.integerFormat.ordinal = def_.ordinal
                 format.parts.append(def_)
                 start = pos + 1
             pos += 1
@@ -674,20 +674,21 @@ class DateTimeUtils:
             component_value = DateTimeUtils._format_integer(int(float(component_value)), marker_spec.integerFormat)
         elif marker_spec.component == 'Z' or marker_spec.component == 'z':
             offset = offset_hours * 100 + offset_minutes
+            # Format the magnitude and add the sign once, so that it is not repeated on the minutes
+            # or lost when the hours are zero
             if marker_spec.integerFormat.regular:
-                component_value = DateTimeUtils._format_integer(offset, marker_spec.integerFormat)
+                component_value = DateTimeUtils._format_integer(abs(offset), marker_spec.integerFormat)
             else:
                 num_digits = marker_spec.integerFormat.mandatoryDigits
                 if num_digits == 1 or num_digits == 2:
-                    component_value = DateTimeUtils._format_integer(offset_hours, marker_spec.integerFormat)
+                    component_value = DateTimeUtils._format_integer(abs(offset_hours), marker_spec.integerFormat)
                     if offset_minutes != 0:
-                        component_value += ":" + DateTimeUtils.format_integer(offset_minutes, "00")
+                        component_value += ":" + DateTimeUtils.format_integer(abs(offset_minutes), "00")
                 elif num_digits == 3 or num_digits == 4:
-                    component_value = DateTimeUtils._format_integer(offset, marker_spec.integerFormat)
+                    component_value = DateTimeUtils._format_integer(abs(offset), marker_spec.integerFormat)
                 else:
                     raise RuntimeError(constants.Constants.ERR_MSG_TIMEZONE_FORMAT)
-            if offset >= 0:
-                component_value = "+" + component_value
+            component_value = ("-" if offset < 0 else "+") + component_value
             if marker_spec.component == 'z':
                 component_value = "GMT" + component_value
             if offset == 0 and marker_spec.presentation2 is not None and marker_spec.presentation2 == 't':
@@ -953,6 +954,9 @@ class DateTimeUtils:
                 regex += "[-+][0-9]+"
                 if separator:
                     regex += part.integerFormat.groupingSeparators[0].character + "[0-9]+"
+                elif part.integerFormat.mandatoryDigits <= 2:
+                    # [Z0] and [Z01] write any minutes as two digits after a colon
+                    regex += "(?::[0-9]{2})?"
                 if part.presentation2 == 't':
                     regex = "(?:Z|" + regex + ")"
                 res = DateTimeUtils.MatcherPartTimeZone(regex, part, separator)
@@ -1014,22 +1018,25 @@ class DateTimeUtils:
                 return 0
             if self._part.component == 'z':
                 value = value[3:]
+            # The sign applies to the whole offset, including the minutes when the hours are -00
+            sign = -1 if value.startswith('-') else 1
+            value = value[1:]
             offset_hours = 0
             offset_minutes = 0
             if self._separator:
                 offset_hours = int(value[0:value.find(self._part.integerFormat.groupingSeparators[0].character)])
                 offset_minutes = int(value[value.find(self._part.integerFormat.groupingSeparators[0].character) + 1:])
+            elif ':' in value:
+                hours, minutes = value.split(':')
+                offset_hours = int(hours)
+                offset_minutes = int(minutes)
+            elif len(value) <= 2:
+                offset_hours = int(value)
             else:
-                numdigits = len(value) - 1
-                if numdigits <= 2:
-                    offset_hours = int(value)
-                else:
-                    offset_hours = int(value[0:3])
-                    offset_minutes = int(value[3:])
-            # The sign applies to the minutes too, even when the hours are -00.
-            if value.startswith('-'):
-                offset_minutes = -offset_minutes
-            return offset_hours * 60 + offset_minutes
+                # The last two digits are the minutes: 0530 or 530
+                offset_hours = int(value[:-2])
+                offset_minutes = int(value[-2:])
+            return sign * (offset_hours * 60 + offset_minutes)
 
     class MatcherPartLookup(MatcherPart):
         _lookup: dict[str, int]

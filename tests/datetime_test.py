@@ -74,3 +74,43 @@ def test_to_millis_preserves_milliseconds(stamp, expected):
 ])
 def test_to_millis_truncates_toward_zero(stamp, expected):
     assert jsonata.Jsonata('$toMillis(stamp)').evaluate({"stamp": stamp}) == expected
+
+
+@pytest.mark.parametrize("marker, zone, expected", [
+    ("Z01", "+0500", "+05"),
+    ("Z01", "-0330", "-03:30"),
+    ("Z01", "-0030", "-00:30"),
+    ("Z0", "-0030", "-0:30"),
+    ("Z0", "-0500", "-5"),
+    ("z01", "-0330", "GMT-03:30"),
+    ("Z001", "+0530", "+530"),
+    ("Z001", "-0330", "-330"),
+    ("Z0001", "-0030", "-0030"),
+    ("Z01:01", "-0030", "-00:30"),
+    ("Z01:01o", "+0530", "+05:30"),
+    ("Z01t", "0000", "Z"),
+])
+def test_timezone_pictures_round_trip(marker, zone, expected):
+    data = {"marker": "[" + marker + "]", "zone": zone,
+            "picture": "[Y0001]-[M01]-[D01]T[H01]:[m01]:[s01][" + marker + "]"}
+    assert jsonata.Jsonata('$fromMillis(0, marker, zone)').evaluate(data) == expected
+    expr = jsonata.Jsonata('$toMillis($fromMillis(1531310400000, picture, zone), picture)')
+    assert expr.evaluate(data) == 1531310400000
+
+
+@pytest.mark.parametrize("stamp, expected", [
+    ("2020-02", 1580515200000),
+    ("2020-12", 1606780800000),
+    ("1893-02", -2427148800000),
+    ("2020-02T10:00:00Z", 1580551200000),
+    ("2020-02T10:00:00+05:30", 1580531400000),
+    ("2020T10:00:00.250Z", 1577872800250),
+])
+def test_to_millis_without_month_or_day(stamp, expected):
+    assert jsonata.Jsonata('$toMillis(stamp)').evaluate({"stamp": stamp}) == expected
+
+
+@pytest.mark.parametrize("stamp", ["2020-2", "2020-", "2020-02-", "2020-02T", "2020-13", "2020-00", "2020-02x"])
+def test_to_millis_rejects_malformed_partial_date(stamp):
+    with pytest.raises(Exception):
+        jsonata.Jsonata('$toMillis(stamp)').evaluate({"stamp": stamp})
