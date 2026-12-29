@@ -114,3 +114,11 @@ def test_to_millis_without_month_or_day(stamp, expected):
 def test_to_millis_rejects_malformed_partial_date(stamp):
     with pytest.raises(Exception):
         jsonata.Jsonata('$toMillis(stamp)').evaluate({"stamp": stamp})
+
+
+@pytest.mark.parametrize("marker", ["Z", "Z01:01t", "Z01", "Z0"])
+def test_to_millis_rejects_trailing_line_break(marker):
+    expr = jsonata.Jsonata('$toMillis(stamp, picture)')
+    picture = "[Y0001]-[M01]-[D01]T[H01]:[m01]:[s01][" + marker + "]"
+    assert expr.evaluate({"stamp": "2020-09-09T08:00:00+05:30", "picture": picture}) == 1599618600000
+    assert expr.evaluate({"stamp": "2020-09-09T08:00:00+05:30\n", "picture": picture}) is None

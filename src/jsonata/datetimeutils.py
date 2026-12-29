@@ -838,7 +838,8 @@ class DateTimeUtils:
         full_regex = "^"
         for part in match_spec.parts:
             full_regex += "(" + part.regex + ")"
-        full_regex += "$"
+        # not "$", which also matches before a trailing line break
+        full_regex += r"\Z"
         pattern = re.compile(full_regex, re.IGNORECASE)
         match = pattern.search(timestamp)
         if match is not None:
