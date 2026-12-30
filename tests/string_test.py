@@ -63,6 +63,31 @@ class TestString:
         assert jsonata.Jsonata("$replace('h.ello', '.', '')").evaluate(None) == "hello"
         assert jsonata.Jsonata("$replace('h.e.l.l.o', '.', '',2)").evaluate(None) == "hel.l.o"
 
+    def test_replace_regex_with_limit(self):
+        # The replaced text is not searched again
+        assert jsonata.Jsonata("$replace('abc', /[a-c]/, 'x$0', 2)").evaluate(None) == "xaxbc"
+        assert jsonata.Jsonata("$replace('aab', /a/, 'ba', 2)").evaluate(None) == "babab"
+        assert jsonata.Jsonata("$replace('abc', /[a-c]/, 'x$0', 0)").evaluate(None) == "abc"
+        assert jsonata.Jsonata("$replace('abc', /[a-c]/, 'x$0', 9)").evaluate(None) == "xaxbxc"
+
+    def test_replace_function_with_limit(self):
+        expr = "$replace('hello', /l/, function($m) { $uppercase($m.match) }, 1)"
+        assert jsonata.Jsonata(expr).evaluate(None) == "heLlo"
+        expr = "$replace('hello', /x/, function($m) { $uppercase($m.match) }, 1)"
+        assert jsonata.Jsonata(expr).evaluate(None) == "hello"
+
+    def test_replace_regex_references(self):
+        def replace(pattern, replacement):
+            expr = "$replace('abcdefghijkl', /" + pattern + "/, replacement)"
+            return jsonata.Jsonata(expr).evaluate({"replacement": replacement})
+        # A backslash is not special
+        assert replace("bc", "\\n") == "a\\ndefghijkl"
+        assert replace("bc", "\\d") == "a\\ddefghijkl"
+        assert replace("(b)c", "$$1") == "a$1defghijkl"
+        assert replace("(b)c", "$1$0$2$a$") == "abbc$a$defghijkl"
+        assert replace("(b)c", "$12") == "ab2defghijkl"
+        assert replace("(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)", "$11-$12-$99") == "k-a2-i9l"
+
     # Example from https://docs.jsonata.org/string-functions#replace
     def test_replace_function_gets_capture_groups(self):
         expr = """(

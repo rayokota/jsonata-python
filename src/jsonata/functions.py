@@ -636,62 +636,26 @@ class Functions:
 
         return separator.join(strs)
 
-    @staticmethod
-    def safe_replacement(in_: str) -> str:
-        result = in_
-
-        # Replace "$<num>" with "\<num>" for Python regex
-        result = re.sub(r"\$(\d+)", r"\\g<\g<1>>", result)
-
-        # Replace "$$" with "$"
-        result = re.sub("\\$\\$", "$", result)
-
-        return result
-
     #
-    # Safe replaceAll
-    # 
-    # In Java, non-existing groups cause an exception.
-    # Ignore these non-existing groups (replace with "")
-    # 
-    # @param s
-    # @param pattern
-    # @param replacement
-    # @return
-    #     
+    # Expand the references to groups in the replacement of a regex:
+    # "$$" is a "$", "$0" is the whole match and "$<num>" is a group (empty if there is no such group)
+    #
     @staticmethod
-    def safe_replace_all(s: str, pattern: CompiledPattern, replacement: Optional[Any]) -> Optional[str]:
+    def expand_replacement(replacement: str, match: Any) -> str:
+        groups = match.groups()
 
-        if not (isinstance(replacement, str)):
-            return Functions.safe_replace_all_fn(s, pattern, replacement)
+        def expand(ref):
+            text = ref.group(1)
+            if text == "$":
+                return "$"
+            if text == "0":
+                return match.group(0)
+            # With 11 groups, "$12" is the group 1 followed by "2"
+            size = len(text) if int(text) <= len(groups) else max(len(text) - 1, 1)
+            index = int(text[:size])
+            return ((groups[index - 1] or "") if index <= len(groups) else "") + text[size:]
 
-        replacement = str(replacement)
-
-        replacement = Functions.safe_replacement(replacement)
-        r = None
-        for i in range(0, 10):
-            try:
-                r = pattern.sub(replacement, s)
-                break
-            except Exception as e:
-                msg = str(e)
-
-                # Message we understand needs to be:
-                # invalid group reference <g> at position <p>
-                m = re.match(r"invalid group reference (\d+) at position (\d+)", msg)
-
-                if m is None:
-                    raise e
-
-                g = m.group(1)
-                suffix = g[-1]
-                prefix = g[:-1]
-                # Try capturing a smaller numbered group, e.g. "\g<1>2" instead of "\g<12>"
-                replace = "" if not prefix else r"\g<" + prefix + ">" + suffix
-
-                # Adjust replacement to remove the non-existing group
-                replacement = replacement.replace(r"\g<" + g + ">", replace)
-        return r
+        return re.sub(r"\$(\$|0|[1-9][0-9]{0,%d})" % (len(str(len(groups))) - 1), expand, replacement)
 
     #
     # Converts Java MatchResult to the Jsonata object format
@@ -710,7 +674,7 @@ class Functions:
     # @return
     #     
     @staticmethod
-    def safe_replace_all_fn(s: str, pattern: CompiledPattern, fn: Optional[Any]) -> str:
+    def safe_replace_all_fn(s: str, pattern: CompiledPattern, fn: Optional[Any], count: int = 0) -> str:
         def replace_fn(t):
             res = Functions.func_apply(fn, [Functions.to_jsonata_match(t)])
             if isinstance(res, str):
@@ -718,43 +682,7 @@ class Functions:
             else:
                 raise jexception.JException("D3012", -1)
 
-        r = pattern.sub(replace_fn, s)
-        return r
-
-    #
-    # Safe replaceFirst
-    # 
-    # @param s
-    # @param pattern
-    # @param replacement
-    # @return
-    #     
-    @staticmethod
-    def safe_replace_first(s: str, pattern: CompiledPattern, replacement: str) -> Optional[str]:
-        replacement = Functions.safe_replacement(replacement)
-        r = None
-        for i in range(0, 10):
-            try:
-                r = pattern.sub(replacement, s, 1)
-                break
-            except Exception as e:
-                msg = str(e)
-
-                # Message we understand needs to be:
-                # invalid group reference <g> at position <p>
-                m = re.match(r"invalid group reference (\d+) at position (\d+)", msg)
-
-                if m is None:
-                    raise e
-
-                g = m.group(1)
-                suffix = g[-1]
-                prefix = g[:-1]
-                # Try capturing a smaller numbered group, e.g. "\g<1>2" instead of "\g<12>"
-                replace = "" if not prefix else r"\g<" + prefix + ">" + suffix
-
-                # Adjust replacement to remove the non-existing group
-                replacement = replacement.replace(r"\g<" + g + ">", replace)
+        r = pattern.sub(replace_fn, s, count=count)
         return r
 
     @staticmethod
@@ -836,15 +764,12 @@ class Functions:
             return ''.join(parts)
         else:
             # Use regex for pattern objects
-            if limit is None:
-                return Functions.safe_replace_all(string, pattern, replacement)
-            else:
-                count = 0
-                result = string
-                while count < limit:
-                    result = Functions.safe_replace_first(result, pattern, str(replacement))
-                    count += 1
-                return result
+            if limit == 0:
+                return string
+            count = 0 if limit is None else math.ceil(limit)
+            if not isinstance(replacement, str):
+                return Functions.safe_replace_all_fn(string, pattern, replacement, count)
+            return pattern.sub(lambda m: Functions.expand_replacement(replacement, m), string, count=count)
 
     #
     # Base64 encode a string
