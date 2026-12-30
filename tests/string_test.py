@@ -44,6 +44,11 @@ class TestString:
     def test_array(self):
         assert jsonata.Jsonata("[1..5].$string()").evaluate(None) == ["1", "2", "3", "4", "5"]
 
+    def test_format_integer_rounds_down(self):
+        assert jsonata.Jsonata("$formatInteger(2.7, '1')").evaluate(None) == "2"
+        assert jsonata.Jsonata("$formatInteger(-2.5, '1')").evaluate(None) == "-3"
+        assert jsonata.Jsonata("$formatInteger(-0.5, 'w')").evaluate(None) == "-one"
+
     def test_map(self):
         assert jsonata.Jsonata("$string($)").evaluate({}) == "{}"
 

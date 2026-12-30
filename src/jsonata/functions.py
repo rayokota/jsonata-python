@@ -2207,7 +2207,7 @@ class Functions:
     def format_integer(value: Optional[float], picture: Optional[str]) -> Optional[str]:
         if value is None:
             return None
-        return datetimeutils.DateTimeUtils.format_integer(int(value), picture)
+        return datetimeutils.DateTimeUtils.format_integer(math.floor(value), picture)
 
     #
     # parse a string containing an integer as specified by the picture string

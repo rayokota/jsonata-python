@@ -559,7 +559,7 @@ class Jsonata:
         elif not (isinstance(input, list)):
             input = utils.Utils.create_sequence(input)
         if predicate.type == "number":
-            index = int(predicate.value)  # round it down - was Math.floor
+            index = math.floor(predicate.value)  # round it down
             if index < 0:
                 # count in from end of array
                 index = len(input) + index
@@ -585,7 +585,7 @@ class Jsonata:
                 if utils.Utils.is_array_of_numbers(res):
                     for ires in res:
                         # round it down
-                        ii = int(ires)  # Math.floor(ires);
+                        ii = math.floor(ires)
                         if ii < 0:
                             # count in from end of array
                             ii = len(input) + ii
