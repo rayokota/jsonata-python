@@ -70,9 +70,11 @@ def test_to_millis_preserves_milliseconds(stamp, expected):
 
 @pytest.mark.parametrize("stamp, expected", [
     ("1970-01-01T00:00:00.001999", 1),
-    ("1969-12-31T23:59:59.998001", -1),
+    ("1969-12-31T23:59:59.998001", -2),
+    ("1969-12-31T23:59:59.9999Z", -1),
+    ("1905-04-18T08:37:18.46184", -2041946561539),
 ])
-def test_to_millis_truncates_toward_zero(stamp, expected):
+def test_to_millis_ignores_digits_after_milliseconds(stamp, expected):
     assert jsonata.Jsonata('$toMillis(stamp)').evaluate({"stamp": stamp}) == expected
 
 

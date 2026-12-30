@@ -880,9 +880,8 @@ class DateTimeUtils:
     @staticmethod
     def _epoch_millis(value: datetime.datetime) -> int:
         delta = value - DateTimeUtils._EPOCH
-        # Avoid floating-point seconds and truncate fractional milliseconds toward zero.
-        millis = abs(delta) // datetime.timedelta(milliseconds=1)
-        return -millis if delta.days < 0 else millis
+        # Avoid floating-point seconds, and round down: the digits after the third are ignored, also before 1970
+        return delta // datetime.timedelta(milliseconds=1)
 
     @staticmethod
     def parse_datetime(timestamp: Optional[str], picture: str) -> Optional[int]:
