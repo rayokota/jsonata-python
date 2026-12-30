@@ -33,6 +33,7 @@ import datetime
 import functools
 import math
 import re
+import sys
 from collections import deque
 from dataclasses import dataclass
 from enum import Enum
@@ -605,7 +606,7 @@ class DateTimeUtils:
                         if def_.width is not None and def_.width[1] is not None:
                             def_.n = def_.width[1]
                             def_.integerFormat.mandatoryDigits = def_.n
-                        else:
+                        elif def_.integerFormat.primary == DateTimeUtils.Formats.DECIMAL:
                             w = def_.integerFormat.mandatoryDigits + def_.integerFormat.optionalDigits
                             if w >= 2:
                                 def_.n = w
@@ -938,11 +939,12 @@ class DateTimeUtils:
             date_d = not date_c and DateTimeUtils._is_type(dm_d, mask)
 
             mask = 0
+            # am without an hour doesn't specify anything
+            only_am = components.get('h') is None and components.get('P') == 0
             for part in "PHhmsf":
                 mask <<= 1
-                if components.get(part) is not None:
+                if components.get(part) is not None and not (part == 'P' and only_am):
                     mask += 1
-                pass
 
             time_a = DateTimeUtils._is_type(tm_a, mask)
             time_b = not time_a and DateTimeUtils._is_type(tm_b, mask)
@@ -1226,17 +1228,18 @@ class DateTimeUtils:
             digits = "".join(chr(ord(c) - zero + 0x30) if zero <= ord(c) <= zero + 9 else c for c in digits)
             return int(digits)
 
-    # More letters than this are a number that is out of range in JSONata
+    # More letters than this are always a number that is out of range in JSONata
     _MAX_LETTERS = 218
 
     @staticmethod
     def letters_to_decimal(letters: str, a_char: str) -> int:
-        if len(letters) > DateTimeUtils._MAX_LETTERS:
-            raise jexception.JException("D1001", -1, letters[:20] + "...")
-        decimal = 0
-        for letter in letters:
-            decimal = decimal * 26 + ord(letter) - ord(a_char) + 1
-        return decimal
+        if len(letters) <= DateTimeUtils._MAX_LETTERS:
+            decimal = 0
+            for letter in letters:
+                decimal = decimal * 26 + ord(letter) - ord(a_char) + 1
+            if decimal <= sys.float_info.max:
+                return decimal
+        raise jexception.JException("D1001", -1, letters[:20] + "...")
 
     class PictureMatcher:
         parts: list['DateTimeUtils.MatcherPart']

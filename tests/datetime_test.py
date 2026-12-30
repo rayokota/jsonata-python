@@ -365,3 +365,39 @@ def test_too_many_letters(expression):
         jsonata.Jsonata(expression).evaluate({"letters": "z" * 200000})
     assert e.value.error == "D1001"
     assert time.monotonic() - start < 5
+
+
+@pytest.mark.parametrize("marker, expected", [
+    ("YI,2", "MMXVIII"),
+    ("YI,2-*", "MMXVIII"),
+    ("YI,2-2", "XVIII"),
+    ("Yw,3", "two thousand and eighteen"),
+    ("Y,2", "18"),
+    ("Y,2-*", "18"),
+    ("f,*", "1"),
+    ("f1,*-*", "1"),
+    ("f", "168"),
+    ("f,3-3", "168"),
+    ("f001,*", "168"),
+])
+def test_width_without_maximum(marker, expected):
+    assert jsonata.Jsonata(f"$fromMillis(1521801216168, '[{marker}]')").evaluate(None) == expected
+
+
+@pytest.mark.parametrize("timestamp, picture, expected", [
+    ("2018-06 am", "[Y]-[M] [P]", 1527811200000),
+    ("2018 AM", "[Y] [P]", 1514764800000),
+    ("2018-06-02 am", "[Y]-[M]-[D] [P]", 1527897600000),
+    ("2018-06-02 12:30 am", "[Y]-[M]-[D] [h]:[m] [P]", 1527899400000),
+    ("2018-06-02 02:30 pm", "[Y]-[M]-[D] [h]:[m] [P]", 1527949800000),
+])
+def test_to_millis_am_without_hour(timestamp, picture, expected):
+    assert jsonata.Jsonata(f"$toMillis('{timestamp}', '{picture}')").evaluate(None) == expected
+
+
+def test_largest_letters():
+    expression = jsonata.Jsonata("$parseInteger(letters, 'a')")
+    assert expression.evaluate({"letters": "a" * 218}) == pytest.approx(1.164795942056533e+307)
+    with pytest.raises(jexception.JException) as e:
+        expression.evaluate({"letters": "z" * 218})
+    assert e.value.error == "D1001"
