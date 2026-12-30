@@ -1886,8 +1886,7 @@ class Functions:
         result = list(arr)
 
         if comparator is not None:
-            comp = Functions.Comparator(comparator).compare
-            result = sorted(result, key=functools.cmp_to_key(comp))
+            result = sorted(result, key=Functions.Comparator(comparator).key())
         else:
             result = sorted(result)
 
@@ -1903,11 +1902,25 @@ class Functions:
             else:
                 self._comparator = comparator
 
-        def compare(self, o1, o2):
+        def is_greater(self, o1, o2):
             res = Functions.func_apply(self._comparator, [o1, o2])
-            if isinstance(res, bool):
-                return 1 if res else -1
-            return int(res)
+            if utils.Utils.is_numeric(res):
+                return res > 0
+            from jsonata import jsonata
+            return bool(jsonata.Jsonata.boolize(res))
+
+        def key(self):
+            # sorted() only uses "<", and keeps the order of the items if it is false both ways
+            is_greater = self.is_greater
+
+            class Key:
+                def __init__(self, item):
+                    self.item = item
+
+                def __lt__(self, other):
+                    return is_greater(other.item, self.item)
+
+            return Key
 
     #
     # Randomly shuffles the contents of an array

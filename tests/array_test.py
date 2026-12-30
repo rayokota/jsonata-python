@@ -13,6 +13,18 @@ class TestArray:
     def test_array(self):
         assert jsonata.Jsonata("$.[{ }] ~> $reduce($append)").evaluate([True, True]) == [{}, {}]
 
+    def test_sort_keeps_order_of_equal_items(self):
+        data = [{"k": 1, "v": 1}, {"k": 2, "v": 1}, {"k": 3, "v": 0}, {"k": 4, "v": 1}, {"k": 5, "v": 0}]
+        expr = "$sort($, function($l, $r) { $l.v > $r.v }).k"
+        assert jsonata.Jsonata(expr).evaluate(data) == [3, 5, 1, 2, 4]
+        expr = "$sort($, function($l, $r) { $l.v < $r.v }).k"
+        assert jsonata.Jsonata(expr).evaluate(data) == [1, 2, 4, 3, 5]
+
+    def test_sort_with_undefined_comparison(self):
+        # A comparison with a missing value is undefined, which doesn't swap the items
+        expr = "$sort($, function($l, $r) { $l.v > $r.v }).k"
+        assert jsonata.Jsonata(expr).evaluate([{"k": 1}, {"k": 2}, {"k": 3}]) == [1, 2, 3]
+
     def test_wildcard(self):
         expr = jsonata.Jsonata("*")
         assert expr.evaluate([{"x": 1}]) == {"x": 1}
