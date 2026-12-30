@@ -981,7 +981,12 @@ class Functions:
                 # Quote separator string + preserve trailing empty strings (-1)
                 result = string.split(sep, -1)
         else:
-            result = pattern.split(string)
+            # pattern.split() would also return the text of the capture groups
+            position = 0
+            for match in pattern.finditer(string):
+                result.append(string[position:match.start()])
+                position = match.end()
+            result.append(string[position:])
         if limit is not None and int(limit) < len(result):
             result = result[0:int(limit)]
         return result

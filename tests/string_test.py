@@ -75,6 +75,12 @@ class TestString:
         expr = "$replace('abab', /ab/, function($m) { $string($count($m.groups)) })"
         assert jsonata.Jsonata(expr).evaluate(None) == "00"
 
+    def test_split_ignores_capture_groups(self):
+        assert jsonata.Jsonata("$split('a, b;c', /\\s*(,|;)\\s*/)").evaluate(None) == ["a", "b", "c"]
+        assert jsonata.Jsonata("$split('a, b;c', /\\s*(,|;)\\s*/, 2)").evaluate(None) == ["a", "b"]
+        assert jsonata.Jsonata("$split('ABCabc', /(a)(b)?/)").evaluate(None) == ["ABC", "c"]
+        assert jsonata.Jsonata("$split('b1b', /(b)/)").evaluate(None) == ["", "1", ""]
+
     def test_regex(self):
         assert (jsonata.Jsonata("($matcher := $eval('/^' & 'foo' & '/i'); $.$spread()[$.$keys() ~> $matcher])")
                 .evaluate({"foo": 1, "bar": 2}) == {"foo": 1})
