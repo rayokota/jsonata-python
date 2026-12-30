@@ -671,11 +671,13 @@ class DateTimeUtils:
 
         offset_millis = (60 * offset_hours + offset_minutes) * 60 * 1000
         # not fromtimestamp, which takes seconds as a float, and so is not exact to the millisecond in the far future
+        representable = True
         try:
             date_time = DateTimeUtils._EPOCH + datetime.timedelta(milliseconds=int(millis) + offset_millis)
         except OverflowError:
-            # datetime can't represent this date
-            return None
+            # datetime can't represent this date. Format another one, as some errors in the picture are only found then
+            representable = False
+            date_time = DateTimeUtils._EPOCH
         parts = []
         for part in format_spec.parts:
             if part.type == "literal":
@@ -683,7 +685,7 @@ class DateTimeUtils:
             else:
                 parts.append(DateTimeUtils._format_component(date_time, part, offset_hours, offset_minutes))
 
-        return ''.join(parts)
+        return ''.join(parts) if representable else None
 
     @staticmethod
     def _format_component(date: datetime.datetime, marker_spec: SpecPart, offset_hours: int,
@@ -983,7 +985,7 @@ class DateTimeUtils:
                 components['M'] = components['M'] - 1
             else:
                 components['M'] = 0
-            if not date_c and not date_d and components['Y'] > datetime.MAXYEAR:
+            if not date_c and not date_d and not datetime.MINYEAR <= components['Y'] <= datetime.MAXYEAR:
                 # datetime can't represent this date
                 return None
             if date_b:

@@ -422,12 +422,18 @@ def test_byte_order_mark_is_a_space():
     ("10000-02", "[Y00000]-[M01]"),
     ("999999999-082", "[Y000000000]-[d001]"),
     ("one trillion", "[Yw]"),
+    ("0000", "[Y0001]"),
+    ("00000", "[Y00000]"),
+    ("0000-02", "[Y0001]-[M01]"),
+    ("0000-082", "[Y0001]-[d001]"),
+    ("zero", "[Yw]"),
 ])
 def test_to_millis_year_out_of_range(timestamp, picture):
     assert jsonata.Jsonata(f"$toMillis('{timestamp}', '{picture}')").evaluate(None) is None
 
 
-def test_to_millis_last_year():
+def test_to_millis_first_and_last_year():
+    assert jsonata.Jsonata("$toMillis('0001', '[Y0001]')").evaluate(None) == -62135596800000
     assert jsonata.Jsonata("$toMillis('09999', '[Y00000]')").evaluate(None) == 253370764800000
     assert jsonata.Jsonata("$toMillis('9999-365', '[Y0001]-[d001]')").evaluate(None) == 253402214400000
 
@@ -439,6 +445,11 @@ def test_from_millis_out_of_range():
     assert jsonata.Jsonata("$fromMillis(253402300799999, '[Y]', '+0100')").evaluate(None) is None
     assert jsonata.Jsonata("$fromMillis(253402300799999)").evaluate(None) == "9999-12-31T23:59:59.999Z"
     assert jsonata.Jsonata("$fromMillis(-62135596800000)").evaluate(None) == "0001-01-01T00:00:00.000Z"
-    # an invalid picture is still an error
-    with pytest.raises(jexception.JException):
-        jsonata.Jsonata("$fromMillis(1e300, '[Y,101]')").evaluate(None)
+
+
+@pytest.mark.parametrize("picture", ["[Y,101]", "[YN]", "[Z00000]", "[Y"])
+def test_from_millis_out_of_range_invalid_picture(picture):
+    # an invalid picture is an error for any date
+    for millis in [0, 1e300]:
+        with pytest.raises((jexception.JException, RuntimeError)):
+            jsonata.Jsonata("$fromMillis(millis, picture)").evaluate({"millis": millis, "picture": picture})
