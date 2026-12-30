@@ -45,6 +45,13 @@ class TestString:
         assert format_number(0.00974, "0e0") == "1e-2"
         assert format_number(1e-7, "0.0e0") == "1.0e-7"
         assert format_number(0, "0.0e0") == "0.0e0"
+        # without digits in the picture, the mantissa keeps one in the fractional part
+        for picture in ("#e0", "#.e0"):
+            assert format_number(1, picture) == "0.1e1"
+            assert format_number(0.5, picture) == "0.5e0"
+            assert format_number(-0.5, picture) == "-0.5e0"
+            assert format_number(25, picture) == "0.3e2"
+            assert format_number(0.002, picture) == "0.2e-2"
 
     def test_rounded_number(self):
         # Non-integers are rounded to 15 significant digits, with no exponent if that leaves an integer

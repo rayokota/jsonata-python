@@ -1101,13 +1101,12 @@ class Functions:
 
             # the mantissa has num_digits digits in the integer part
             exp_value = value.adjusted() + 1 - num_digits
-            if abs(value) > 1:
-                # modify empty fractional part to store a digit
-                if not num_digits:
-                    if len(fmt_tokens) == 1:
-                        fmt_tokens.append(zero_digit)
-                    elif not fmt_tokens[-1]:
-                        fmt_tokens[-1] = zero_digit
+            # modify empty fractional part to store a digit
+            if not num_digits:
+                if len(fmt_tokens) == 1:
+                    fmt_tokens.append(zero_digit)
+                elif not fmt_tokens[-1]:
+                    fmt_tokens[-1] = zero_digit
 
             if exp_value:
                 value = value * decimal.Decimal(10) ** -exp_value
