@@ -1,5 +1,8 @@
+import time
+
 import jsonata
 import pytest
+from jsonata import jexception
 
 
 @pytest.mark.parametrize("marker, zone, minutes", [
@@ -300,3 +303,50 @@ def test_format_integer_separators_and_roman(value, picture, expected):
 def test_format_integer_rounds_down(value, picture, expected):
     data = {"value": value, "picture": picture}
     assert jsonata.Jsonata('$formatInteger(value, picture)').evaluate(data) == expected
+
+
+@pytest.mark.parametrize("expression", [
+    "$fromMillis(0, '[Y,101]')",
+    "$fromMillis(0, '[Y,600000000]')",
+    "$fromMillis(0, '[MNn,3-99999999999]')",
+    "$fromMillis(0, '[f,1-0101]')",
+    "$toMillis('2018', '[Y,1-101]')",
+])
+def test_width_modifier_limit(expression):
+    with pytest.raises(jexception.JException) as e:
+        jsonata.Jsonata(expression).evaluate(None)
+    assert e.value.error == "D3142"
+
+
+def test_width_modifier_largest():
+    assert jsonata.Jsonata("$length($fromMillis(0, '[D,0100]'))").evaluate(None) == 100
+
+
+@pytest.mark.parametrize("stamp, picture", [
+    ("1" * 100000 + "x", "[f1][f1]"),
+    ("1" * 75 + "x", "[f1]" * 7),
+    ("a" * 70 + "1", "[MNn]" * 7),
+    ("one" * 40 + "x", "[Dw]" * 12),
+    ("1" * 200000 + "x", "[f1]" + "1" * 100000),
+    ("1x", "[Y" + "0." * 100000 + "]"),
+], ids=["long", "digits", "letters", "words", "literal", "separators"])
+def test_to_millis_long_text(stamp, picture):
+    # these took a time proportional to the square of the length, or worse
+    start = time.monotonic()
+    data = {"stamp": stamp, "picture": picture}
+    assert jsonata.Jsonata('$toMillis(stamp, picture)').evaluate(data) is None
+    assert time.monotonic() - start < 5
+
+
+def test_to_millis_literal_in_any_case():
+    assert jsonata.Jsonata("$toMillis('\u00e92018', '\u00c9[Y0001]')").evaluate(None) == 1514764800000
+    assert jsonata.Jsonata("$toMillis('\u017f2018', 's[Y0001]')").evaluate(None) is None
+
+
+def test_format_large_integer_in_words():
+    assert jsonata.Jsonata("$formatInteger(1e46, 'w')").evaluate(None) == "ten billion trillion trillion trillion"
+
+
+def test_format_integer_regular_non_ascii_separators():
+    expr = jsonata.Jsonata("$formatInteger(1234567890123, '#\u066c###\u066c##\u0660')")
+    assert expr.evaluate(None).count("\u066c") == 4
