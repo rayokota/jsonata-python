@@ -33,6 +33,19 @@ class TestString:
         assert jsonata.Jsonata("$string(-1.2345678901234568e21)").evaluate(None) == "-1.2345678901234568e+21"
         assert jsonata.Jsonata("$string($)").evaluate(10 ** 21 - 1) == "1e+21"
 
+    def test_format_number_exponent(self):
+        def format_number(value, picture):
+            return jsonata.Jsonata("$formatNumber(value, picture)").evaluate({"value": value, "picture": picture})
+        assert format_number(1000, "0.0e0") == "1.0e3"
+        assert format_number(1e21, "0.0e0") == "1.0e21"
+        assert format_number(100, "00.0e0") == "10.0e1"
+        assert format_number(5, "00.0e0") == "50.0e-1"
+        assert format_number(9.99, "0.0e0") == "1.0e1"
+        assert format_number(-9.99, "0.0e0") == "-1.0e1"
+        assert format_number(0.00974, "0e0") == "1e-2"
+        assert format_number(1e-7, "0.0e0") == "1.0e-7"
+        assert format_number(0, "0.0e0") == "0.0e0"
+
     def test_rounded_number(self):
         # Non-integers are rounded to 15 significant digits, with no exponent if that leaves an integer
         assert jsonata.Jsonata("$string(1.1 * 100)").evaluate(None) == "110"

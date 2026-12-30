@@ -1099,29 +1099,15 @@ class Functions:
                 if ch in digits_family:
                     num_digits += 1
 
+            # the mantissa has num_digits digits in the integer part
+            exp_value = value.adjusted() + 1 - num_digits
             if abs(value) > 1:
-                v = abs(value)
-                while v > 10 ** num_digits:
-                    exp_value += 1
-                    v /= 10
-
                 # modify empty fractional part to store a digit
                 if not num_digits:
                     if len(fmt_tokens) == 1:
                         fmt_tokens.append(zero_digit)
                     elif not fmt_tokens[-1]:
                         fmt_tokens[-1] = zero_digit
-
-            elif len(fmt_tokens) > 1 and fmt_tokens[-1] and value >= 0:
-                v = abs(value) * 10
-                while v < 10 ** num_digits:
-                    exp_value -= 1
-                    v *= 10
-            else:
-                v = abs(value) * 10
-                while v < 10:
-                    exp_value -= 1
-                    v *= 10
 
             if exp_value:
                 value = value * decimal.Decimal(10) ** -exp_value
@@ -1141,6 +1127,10 @@ class Functions:
                 value = value.quantize(exp, rounding='ROUND_HALF_UP')
             else:
                 value = value.quantize(exp, rounding='ROUND_HALF_DOWN')
+            if exp_fmt and value and value.adjusted() >= num_digits:
+                # rounding added a digit to the mantissa, as in 9.99 -> 10.0
+                exp_value += 1
+                value = value.scaleb(-1).quantize(exp)
         except decimal.InvalidOperation:
             pass  # number too large, don't round ...
 
