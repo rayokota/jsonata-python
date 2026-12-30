@@ -63,6 +63,18 @@ class TestString:
         assert jsonata.Jsonata("$replace('h.ello', '.', '')").evaluate(None) == "hello"
         assert jsonata.Jsonata("$replace('h.e.l.l.o', '.', '',2)").evaluate(None) == "hel.l.o"
 
+    # Example from https://docs.jsonata.org/string-functions#replace
+    def test_replace_function_gets_capture_groups(self):
+        expr = """(
+            $convert := function($m) { ($number($m.groups[0]) - 32) * 5/9 & "C" };
+            $replace("temperature = 68F today", /(\\d+)F/, $convert)
+        )"""
+        assert jsonata.Jsonata(expr).evaluate(None) == "temperature = 20C today"
+        expr = "$replace('John Smith', /(\\w+) (\\w+)/, function($m) { $m.groups[1] & ', ' & $m.groups[0] })"
+        assert jsonata.Jsonata(expr).evaluate(None) == "Smith, John"
+        expr = "$replace('abab', /ab/, function($m) { $string($count($m.groups)) })"
+        assert jsonata.Jsonata(expr).evaluate(None) == "00"
+
     def test_regex(self):
         assert (jsonata.Jsonata("($matcher := $eval('/^' & 'foo' & '/i'); $.$spread()[$.$keys() ~> $matcher])")
                 .evaluate({"foo": 1, "bar": 2}) == {"foo": 1})
@@ -83,7 +95,7 @@ class TestString:
         assert result["match"] == "l"
         assert result["start"] == 2
         assert result["end"] == 3
-        assert result["groups"] == ["l"]
+        assert result["groups"] == []
         assert callable(result["next"].function)
 
     def test_eval_regex_call_next_and_check_result(self):
@@ -92,7 +104,14 @@ class TestString:
         assert result["match"] == "l"
         assert result["start"] == 3
         assert result["end"] == 4
-        assert result["groups"] == ["l"]
+        assert result["groups"] == []
+
+    def test_regex_called_as_function_returns_capture_groups(self):
+        result = jsonata.Jsonata("'xabcd' ~> /(a)(b)|(c)(d)/").evaluate(None)
+        assert result["match"] == "ab"
+        assert result["groups"] == ["a", "b", None, None]
+        result = jsonata.Jsonata("('xabcd' ~> /(a)(b)|(c)(d)/).next()").evaluate(None)
+        assert result["groups"] == [None, None, "c", "d"]
 
     def test_eval_sees_enclosing_variable_binding(self):
         # $eval's dynamically-parsed expression must see variables bound in

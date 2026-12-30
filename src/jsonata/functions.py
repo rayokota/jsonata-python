@@ -700,17 +700,7 @@ class Functions:
     #     
     @staticmethod
     def to_jsonata_match(mr: re.Match[str]) -> dict[str, list[str]]:
-        obj = {"match": mr.group()}
-
-        groups = []
-        i = 0
-        while i <= len(mr.groups()):
-            groups.append(mr.group(i))
-            i += 1
-
-        obj["groups"] = groups
-
-        return obj
+        return {"match": mr.group(), "groups": list(mr.groups())}
 
     #
     # Regexp Replace with replacer function
