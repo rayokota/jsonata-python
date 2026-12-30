@@ -272,3 +272,19 @@ def test_parse_integer_grouping_separators(value, picture, expected):
 def test_to_millis_words_directly_before_text(stamp, picture, expected):
     data = {"stamp": stamp, "picture": picture}
     assert jsonata.Jsonata('$toMillis(stamp, picture)').evaluate(data) == expected
+
+
+@pytest.mark.parametrize("value, picture, expected", [
+    (12, "##,##,##0", "12"),
+    (123, "##,##,##0", "123"),
+    (12345, "##,##,##0", "12,345"),
+    (1234567, "##,##,##0", "12,34,567"),
+    (-123, "##,##,##0", "-123"),
+    (1994, "I", "MCMXCIV"),
+    (10000000, "I", "M" * 10000),
+    (10000001, "I", "10000001"),
+    (-2000000000, "i", "-2000000000"),
+])
+def test_format_integer_separators_and_roman(value, picture, expected):
+    data = {"value": value, "picture": picture}
+    assert jsonata.Jsonata('$formatInteger(value, picture)').evaluate(data) == expected

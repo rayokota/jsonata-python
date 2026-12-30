@@ -205,17 +205,19 @@ class DateTimeUtils:
                        RomanNumeral(10, "x"), RomanNumeral(9, "ix"), RomanNumeral(5, "v"), RomanNumeral(4, "iv"),
                        RomanNumeral(1, "i")]
 
+    # The largest number formatted in Roman numerals, as in the jsonata-js reference.
+    # Larger numbers are formatted with digits.
+    _MAX_ROMAN = 10_000_000
+
     _roman_values = _create_roman_values.__func__()
 
     @staticmethod
     def _decimal_to_roman(value: int) -> str:
-        i = 0
-        while i < len(DateTimeUtils._roman_numerals):
-            numeral = DateTimeUtils._roman_numerals[i]
-            if value >= numeral.get_value():
-                return numeral.get_letters() + DateTimeUtils._decimal_to_roman(value - numeral.get_value())
-            i += 1
-        return ""
+        roman = ""
+        for numeral in DateTimeUtils._roman_numerals:
+            count, value = divmod(value, numeral.get_value())
+            roman += numeral.get_letters() * count
+        return roman
 
     @staticmethod
     def roman_to_decimal(roman: str) -> int:
@@ -317,7 +319,10 @@ class DateTimeUtils:
             formatted_integer = DateTimeUtils._decimal_to_letters(int(value),
                                                                   "A" if format.case_type == DateTimeUtils.TCase.UPPER else "a")
         elif format.primary == DateTimeUtils.Formats.ROMAN:
-            formatted_integer = DateTimeUtils._decimal_to_roman(int(value))
+            if value > DateTimeUtils._MAX_ROMAN:
+                formatted_integer = str(int(value))
+            else:
+                formatted_integer = DateTimeUtils._decimal_to_roman(int(value))
             if format.case_type == DateTimeUtils.TCase.UPPER:
                 formatted_integer = formatted_integer.upper()
         elif format.primary == DateTimeUtils.Formats.WORDS:
@@ -348,6 +353,8 @@ class DateTimeUtils:
                 format.groupingSeparators.reverse()
                 for separator in format.groupingSeparators:
                     pos = len(formatted_integer) - separator.position
+                    if pos <= 0:
+                        continue  # no digits before the separator
                     formatted_integer = formatted_integer[0:pos] + separator.character + formatted_integer[pos:]
 
             if format.ordinal:
