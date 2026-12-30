@@ -165,7 +165,31 @@ class Functions:
                 res = Functions.remove_exponent(decimal.Decimal(arg), decimal.Context(prec=15))
                 return str(res).lower()
 
+            if isinstance(arg, dict):
+                items = []
+                for k, v in arg.items():
+                    key = super().encode(k if isinstance(k, str) else super().encode(k))
+                    items.append(key + self.key_separator + self._encode_item(v))
+                return self._join("{", items, "}")
+
+            if isinstance(arg, (list, tuple)):
+                return self._join("[", [self._encode_item(v) for v in arg], "]")
+
             return super().encode(arg)
+
+        # json.JSONEncoder has no hook for floats, so containers are written here to format
+        # the floats in them like a single number. Integers keep all their digits.
+        def _encode_item(self, arg):
+            if isinstance(arg, (dict, list, tuple)) or isinstance(arg, float) and math.isfinite(arg):
+                return self.encode(arg)
+            return super().encode(arg)
+
+        def _join(self, start, items, end):
+            if not items or self.indent is None:
+                return start + self.item_separator.join(items) + end
+            # Newlines in strings are escaped, so this only indents the nested lines
+            body = (self.item_separator + "\n").join(items).replace("\n", "\n" + self.indent)
+            return start + "\n" + self.indent + body + "\n" + end
 
         def default(self, arg):
             from jsonata import jsonata
@@ -2233,8 +2257,11 @@ class Functions:
         if arg is None:
             return None
 
-        res = json.loads(Functions.string(arg, False))
-        return res
+        if isinstance(arg, utils.Utils.JList) and arg.outer_wrapper:
+            arg = arg[0]
+
+        # Not $string, which rounds numbers
+        return json.loads(json.dumps(arg, default=Functions.Encoder().default))
 
     #
     # parses and evaluates the supplied expression
