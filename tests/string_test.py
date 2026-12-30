@@ -71,6 +71,12 @@ class TestString:
     def test_map2(self):
         assert jsonata.Jsonata("$string($)").evaluate({"x": 1}) == "{\"x\":1}"
 
+    def test_power_errors(self):
+        for args in ("10, 400", "-10, 401", "-1, 1.5", "0, -1"):
+            with pytest.raises(jsonata.JException) as exc_info:
+                jsonata.Jsonata("$power(" + args + ")").evaluate(None)
+            assert exc_info.value.error == "D3061"
+
     def test_escape(self):
         assert jsonata.Jsonata("$string($)").evaluate({"a": str('"')}) == "{\"a\":\"\\\"\"}"
         assert jsonata.Jsonata("$string($)").evaluate({"a": str('\\')}) == "{\"a\":\"\\\\\"}"
