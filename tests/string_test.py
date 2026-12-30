@@ -41,6 +41,22 @@ class TestString:
         # Halves are rounded up, as toPrecision does
         assert jsonata.Jsonata("$string(100000000000000.5)").evaluate(None) == "100000000000001"
 
+    def test_numbers_in_arrays_and_objects(self):
+        # Numbers in arrays and objects are written like single numbers
+        assert jsonata.Jsonata("$string({'total': 1.1 * 3})").evaluate(None) == '{"total":3.3}'
+        assert jsonata.Jsonata("'totals: ' & [0.1 + 0.2, [1/3]]").evaluate(None) == "totals: [0.3,[0.333333333333333]]"
+        assert jsonata.Jsonata("$string($)").evaluate({"a": 5.0, "b": [1e-7, 0.000001]}) == '{"a":5,"b":[1e-7,0.000001]}'
+        res = jsonata.Jsonata("$string($, true)").evaluate({"a": [0.1 + 0.2, {"b": "x\ny"}], "c": [], "d": {}})
+        assert res == '{\n  "a": [\n    0.3,\n    {\n      "b": "x\\ny"\n    }\n  ],\n  "c": [],\n  "d": {}\n}'
+        # Python integers keep all their digits
+        assert jsonata.Jsonata("$string($)").evaluate({"id": 1234567890123456789}) == '{"id":1234567890123456789}'
+
+    def test_clone_and_transform_do_not_round_numbers(self):
+        data = {"a": 0.1 + 0.2, "id": 1234567890123456789}
+        assert jsonata.Jsonata("$clone($)").evaluate(data) == data
+        assert jsonata.Jsonata("$ ~> |$|{'b': 1}|").evaluate(data) == {**data, "b": 1}
+        assert jsonata.Jsonata("$clone()").evaluate([data, data]) == [data, data]
+
     def test_array(self):
         assert jsonata.Jsonata("[1..5].$string()").evaluate(None) == ["1", "2", "3", "4", "5"]
 
