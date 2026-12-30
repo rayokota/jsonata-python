@@ -288,3 +288,15 @@ def test_to_millis_words_directly_before_text(stamp, picture, expected):
 def test_format_integer_separators_and_roman(value, picture, expected):
     data = {"value": value, "picture": picture}
     assert jsonata.Jsonata('$formatInteger(value, picture)').evaluate(data) == expected
+
+
+@pytest.mark.parametrize("value, picture, expected", [
+    (-1.5, "0", "-2"),
+    (-1459.45, "#,##0", "-1,460"),
+    (-0.5, "w", "-one"),
+    (-2.0, "0", "-2"),
+    (1.9, "0", "1"),
+])
+def test_format_integer_rounds_down(value, picture, expected):
+    data = {"value": value, "picture": picture}
+    assert jsonata.Jsonata('$formatInteger(value, picture)').evaluate(data) == expected
