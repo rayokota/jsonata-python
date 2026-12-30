@@ -1411,15 +1411,12 @@ class Functions:
         elif isinstance(arg, (int, float)):
             result = arg
         elif isinstance(arg, str):
-            s = str(arg)
-            if s.startswith("0x"):
-                result = int(s[2:], 16)
-            elif s.startswith("0B"):
-                result = int(s[2:], 2)
-            elif s.startswith("0O"):
-                result = int(s[2:], 8)
+            if re.fullmatch(r"-?[0-9]+(\.[0-9]+)?([Ee][-+]?[0-9]+)?", arg) and math.isfinite(float(arg)):
+                result = float(arg)
+            elif re.fullmatch(r"0[xX][0-9A-Fa-f]+|0[oO][0-7]+|0[bB][01]+", arg):
+                result = int(arg, 0)
             else:
-                result = float(str(arg))
+                raise jexception.JException("D3030", -1, arg)
         return result
 
     #
