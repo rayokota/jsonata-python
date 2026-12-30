@@ -10,6 +10,11 @@ class TestArray:
         expr = jsonata.Jsonata("$[-1]")
         assert expr.evaluate([]) is None
 
+    def test_fractional_index(self):
+        # Rounded down, also if negative
+        for index, expected in (("0.9", 1), ("-0.5", 3), ("-1.5", 2), ("[-0.5, -1.5]", [2, 3]), ("$$[1] - 2.5", 3)):
+            assert jsonata.Jsonata("$[" + index + "]").evaluate([1, 2, 3]) == expected
+
     def test_array(self):
         assert jsonata.Jsonata("$.[{ }] ~> $reduce($append)").evaluate([True, True]) == [{}, {}]
 
