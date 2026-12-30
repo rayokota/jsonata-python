@@ -1461,7 +1461,10 @@ class Functions:
         if arg is None:
             return None
 
-        result = float(arg) ** float(exp)
+        try:
+            result = math.pow(arg, exp)
+        except (OverflowError, ValueError):
+            result = math.nan
 
         if not math.isfinite(result):
             raise jexception.JException("D3061", 1, arg, exp)
