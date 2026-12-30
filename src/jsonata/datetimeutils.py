@@ -149,8 +149,13 @@ class DateTimeUtils:
     _word_values_long = {}
 
     @staticmethod
+    def _normalize_spaces(text: str) -> str:
+        # The byte order mark is a space in JavaScript, but not in Python
+        return text.replace("\ufeff", " ")
+
+    @staticmethod
     def words_to_number(text: str) -> int:
-        parts = re.split(",\\s|\\sand\\s|[\\s\\-]", text)
+        parts = re.split(",\\s|\\sand\\s|[\\s\\-]", DateTimeUtils._normalize_spaces(text))
         values = [DateTimeUtils._word_values[part] for i, part in enumerate(parts)]
         segs = deque()
         segs.append(0)
@@ -552,7 +557,7 @@ class DateTimeUtils:
                 if pos == -1:
                     raise RuntimeError(constants.Constants.ERR_MSG_NO_CLOSING_BRACKET)
                 marker = picture[start + 1:pos]
-                marker = "".join(re.split("\\s+", marker))
+                marker = "".join(re.split("\\s+", DateTimeUtils._normalize_spaces(marker)))
                 def_ = DateTimeUtils.SpecPart("marker", component=marker[0])
                 comma = marker.rfind(",")
                 pres_mod = None
@@ -1226,7 +1231,7 @@ class DateTimeUtils:
                 digits = digits.replace(character, "")
             zero = self._format_spec.zeroCode
             digits = "".join(chr(ord(c) - zero + 0x30) if zero <= ord(c) <= zero + 9 else c for c in digits)
-            return int(digits)
+            return int(DateTimeUtils._normalize_spaces(digits))
 
     # More letters than this are always a number that is out of range in JSONata
     _MAX_LETTERS = 218

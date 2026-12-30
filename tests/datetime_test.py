@@ -401,3 +401,15 @@ def test_largest_letters():
     with pytest.raises(jexception.JException) as e:
         expression.evaluate({"letters": "z" * 218})
     assert e.value.error == "D1001"
+
+
+def test_byte_order_mark_is_a_space():
+    for expression, expected in [
+        ("$parseInteger('\ufeff12\ufeff', '0')", 12),
+        ("$parseInteger('1\ufeff234', '#\ufeff##0')", 1234),
+        ("$parseInteger('one\ufeffhundred\ufeffand\ufefftwenty-one', 'w')", 121),
+        ("$fromMillis(1521801216617, '[\ufeffD01\ufeff]')", "23"),
+        ("$fromMillis(1521801216617, '[Y,\ufeff2]')", "18"),
+        ("$toMillis('2018', '[Y\ufeff]')", 1514764800000),
+    ]:
+        assert jsonata.Jsonata(expression).evaluate(None) == expected, ascii(expression)
