@@ -1226,14 +1226,16 @@ class DateTimeUtils:
             digits = "".join(chr(ord(c) - zero + 0x30) if zero <= ord(c) <= zero + 9 else c for c in digits)
             return int(digits)
 
+    # More letters than this are a number that is out of range in JSONata
+    _MAX_LETTERS = 218
+
     @staticmethod
     def letters_to_decimal(letters: str, a_char: str) -> int:
+        if len(letters) > DateTimeUtils._MAX_LETTERS:
+            raise jexception.JException("D1001", -1, letters[:20] + "...")
         decimal = 0
-        chars = list(letters)
-        i = 0
-        while i < len(chars):
-            decimal += (ord(chars[len(chars) - i - 1]) - ord(a_char) + 1) * 26 ** i
-            i += 1
+        for letter in letters:
+            decimal = decimal * 26 + ord(letter) - ord(a_char) + 1
         return decimal
 
     class PictureMatcher:

@@ -350,3 +350,18 @@ def test_format_large_integer_in_words():
 def test_format_integer_regular_non_ascii_separators():
     expr = jsonata.Jsonata("$formatInteger(1234567890123, '#\u066c###\u066c##\u0660')")
     assert expr.evaluate(None).count("\u066c") == 4
+
+
+@pytest.mark.parametrize("letters, expected", [("a", 1), ("ab", 28), ("zzzzzzz", 8353082582), ("z" * 40, None)])
+def test_parse_integer_letters(letters, expected):
+    result = jsonata.Jsonata("$parseInteger(letters, 'a')").evaluate({"letters": letters})
+    assert result == expected if expected is not None else result == pytest.approx(4.130163631252214e+56)
+
+
+@pytest.mark.parametrize("expression", ["$parseInteger(letters, 'a')", "$toMillis(letters, '[Ya]')"])
+def test_too_many_letters(expression):
+    start = time.monotonic()
+    with pytest.raises(jexception.JException) as e:
+        jsonata.Jsonata(expression).evaluate({"letters": "z" * 200000})
+    assert e.value.error == "D1001"
+    assert time.monotonic() - start < 5
