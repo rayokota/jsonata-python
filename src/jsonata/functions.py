@@ -2117,6 +2117,10 @@ class Functions:
             if Functions.is_numeric(timestamp):
                 dt = datetime.datetime.strptime(timestamp, "%Y")
             else:
+                # a missing month or day defaults to 01: 2020-02 or 2020T10:00:00Z
+                partial = re.match(r"([0-9]{4})(-[0-9]{2})?(?=T|\Z)", timestamp)
+                if partial:
+                    timestamp = partial[1] + (partial[2] or "-01") + "-01" + timestamp[partial.end():]
                 dt = datetime.datetime.fromisoformat(timestamp)
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=datetime.timezone.utc)

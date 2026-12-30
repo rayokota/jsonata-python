@@ -243,5 +243,6 @@ class JException(RuntimeError):
         "D3138": "The $single() Object expected exactly 1 matching result.  Instead it matched more.",
         "D3139": "The $single() Object expected exactly 1 matching result.  Instead it matched 0.",
         "D3140": "Malformed URL passed to ${{{function_name}}}(): {{value}}",
-        "D3141": "{{{message}}}"
+        "D3141": "{{{message}}}",
+        "D3142": "A width modifier in a date/time picture string cannot be greater than 100: {{value}}"
     }

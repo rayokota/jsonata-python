@@ -33,12 +33,13 @@ import datetime
 import functools
 import math
 import re
+import sys
 from collections import deque
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional, Sequence
+from typing import Iterator, Optional, Sequence
 
-from jsonata import constants
+from jsonata import constants, jexception
 
 
 class DateTimeUtils:
@@ -76,11 +77,12 @@ class DateTimeUtils:
             elif ordinal:
                 words += "th"
         else:
+            num = float(num)  # like the jsonata-js reference, which has no larger integers
             mag = int(math.floor(math.log10(num) / 3))
             if mag > len(DateTimeUtils._magnitudes):
                 mag = len(DateTimeUtils._magnitudes)  # the largest word
-            factor = int(10 ** (mag * 3))
-            mant = int(math.floor(math.trunc(num / float(factor))))
+            factor = float(10 ** (mag * 3))
+            mant = math.floor(num / factor)
             remainder = num - mant * factor
             words = ((", " if prev else "") + DateTimeUtils._lookup(mant, False, False) +
                      " " + str(DateTimeUtils._magnitudes[mag - 1]))
@@ -140,12 +142,20 @@ class DateTimeUtils:
             DateTimeUtils._word_values_long[lword] = val
             DateTimeUtils._word_values_long[lword + "th"] = val
             i += 1
+        # The longest words first, so that "fourth" is not read as "four", whatever follows it
+        for word in sorted([*DateTimeUtils._word_values, "and"], key=lambda word: (-len(word), word)) + ["-", ",", " "]:
+            DateTimeUtils._number_words.setdefault(word[0].upper(), []).append(word.upper())
 
     _word_values_long = {}
 
     @staticmethod
+    def _normalize_spaces(text: str) -> str:
+        # The byte order mark is a space in JavaScript, but not in Python
+        return text.replace("\ufeff", " ")
+
+    @staticmethod
     def words_to_number(text: str) -> int:
-        parts = re.split(",\\s|\\sand\\s|[\\s\\-]", text)
+        parts = re.split(",\\s|\\sand\\s|[\\s\\-]", DateTimeUtils._normalize_spaces(text))
         values = [DateTimeUtils._word_values[part] for i, part in enumerate(parts)]
         segs = deque()
         segs.append(0)
@@ -205,17 +215,19 @@ class DateTimeUtils:
                        RomanNumeral(10, "x"), RomanNumeral(9, "ix"), RomanNumeral(5, "v"), RomanNumeral(4, "iv"),
                        RomanNumeral(1, "i")]
 
+    # The largest number formatted in Roman numerals, as in the jsonata-js reference.
+    # Larger numbers are formatted with digits.
+    _MAX_ROMAN = 10_000_000
+
     _roman_values = _create_roman_values.__func__()
 
     @staticmethod
     def _decimal_to_roman(value: int) -> str:
-        i = 0
-        while i < len(DateTimeUtils._roman_numerals):
-            numeral = DateTimeUtils._roman_numerals[i]
-            if value >= numeral.get_value():
-                return numeral.get_letters() + DateTimeUtils._decimal_to_roman(value - numeral.get_value())
-            i += 1
-        return ""
+        roman = ""
+        for numeral in DateTimeUtils._roman_numerals:
+            count, value = divmod(value, numeral.get_value())
+            roman += numeral.get_letters() * count
+        return roman
 
     @staticmethod
     def roman_to_decimal(roman: str) -> int:
@@ -247,7 +259,7 @@ class DateTimeUtils:
     @staticmethod
     def parse_integer(value: Optional[str], picture: Optional[str]) -> Optional[int]:
         format_spec = DateTimeUtils._analyse_integer_picture(picture)
-        match_spec = DateTimeUtils._generate_regex_with_component(None, format_spec)
+        match_spec = DateTimeUtils._generate_component_matcher(None, format_spec)
         # //const fullRegex = '^' + matchSpec.regex + '$'
         # //const matcher = new RegExp(fullRegex)
         # // TODO validate input based on the matcher regex
@@ -274,6 +286,7 @@ class DateTimeUtils:
         zeroCode: int
         mandatoryDigits: int
         optionalDigits: int
+        parse_width: int
         regular: bool
         groupingSeparators: list['DateTimeUtils.GroupingSeparator']
         token: Optional[str]
@@ -286,6 +299,7 @@ class DateTimeUtils:
             self.zeroCode = 0
             self.mandatoryDigits = 0
             self.optionalDigits = 0
+            self.parse_width = 0  # for parsing: the number of digits if directly followed by another number, or else 0
             self.regular = False
             self.groupingSeparators = []
             self.token = None
@@ -315,7 +329,10 @@ class DateTimeUtils:
             formatted_integer = DateTimeUtils._decimal_to_letters(int(value),
                                                                   "A" if format.case_type == DateTimeUtils.TCase.UPPER else "a")
         elif format.primary == DateTimeUtils.Formats.ROMAN:
-            formatted_integer = DateTimeUtils._decimal_to_roman(int(value))
+            if value > DateTimeUtils._MAX_ROMAN:
+                formatted_integer = str(int(value))
+            else:
+                formatted_integer = DateTimeUtils._decimal_to_roman(int(value))
             if format.case_type == DateTimeUtils.TCase.UPPER:
                 formatted_integer = formatted_integer.upper()
         elif format.primary == DateTimeUtils.Formats.WORDS:
@@ -346,6 +363,8 @@ class DateTimeUtils:
                 format.groupingSeparators.reverse()
                 for separator in format.groupingSeparators:
                     pos = len(formatted_integer) - separator.position
+                    if pos <= 0:
+                        continue  # no digits before the separator
                     formatted_integer = formatted_integer[0:pos] + separator.character + formatted_integer[pos:]
 
             if format.ordinal:
@@ -378,7 +397,7 @@ class DateTimeUtils:
         else:
             primary_format = picture[0:semicolon]
             format_modifier = picture[semicolon + 1:]
-            if format_modifier[0] == 'o':
+            if format_modifier.startswith('o'):
                 format.ordinal = True
 
         if primary_format == "A":
@@ -455,13 +474,14 @@ class DateTimeUtils:
 
         sep_char = separators[0].character
         for i in range(1, len(separators)):
-            if separators[i].character is not sep_char:
+            if separators[i].character != sep_char:
                 return 0
 
         indexes = [separator.position for separator in separators]
         factor = int(functools.reduce(math.gcd, indexes))
+        positions = set(indexes)
         for index in range(1, len(indexes) + 1):
-            if (indexes.index(index * factor) if index * factor in indexes else -1) == -1:
+            if index * factor not in positions:
                 return 0
         return factor
 
@@ -537,7 +557,7 @@ class DateTimeUtils:
                 if pos == -1:
                     raise RuntimeError(constants.Constants.ERR_MSG_NO_CLOSING_BRACKET)
                 marker = picture[start + 1:pos]
-                marker = "".join(re.split("\\s+", marker))
+                marker = "".join(re.split("\\s+", DateTimeUtils._normalize_spaces(marker)))
                 def_ = DateTimeUtils.SpecPart("marker", component=marker[0])
                 comma = marker.rfind(",")
                 pres_mod = None
@@ -591,31 +611,45 @@ class DateTimeUtils:
                         if def_.width is not None and def_.width[1] is not None:
                             def_.n = def_.width[1]
                             def_.integerFormat.mandatoryDigits = def_.n
-                        else:
+                        elif def_.integerFormat.primary == DateTimeUtils.Formats.DECIMAL:
                             w = def_.integerFormat.mandatoryDigits + def_.integerFormat.optionalDigits
                             if w >= 2:
                                 def_.n = w
+                if def_.integerFormat is not None and format.parts and (
+                        def_.integerFormat.primary == DateTimeUtils.Formats.DECIMAL or def_.component == 'f'):
+                    # If this number directly follows another one, then the number of digits of the previous one
+                    # must be fixed for parsing
+                    previous = format.parts[-1].integerFormat
+                    if previous is not None:
+                        previous.parse_width = previous.mandatoryDigits
                 if def_.component == 'Z' or def_.component == 'z':
+                    # an offset has no ordinal form, so the 'o' modifier is ignored
                     def_.integerFormat = DateTimeUtils._analyse_integer_picture(def_.presentation1)
-                    def_.integerFormat.ordinal = def_.ordinal
                 format.parts.append(def_)
                 start = pos + 1
             pos += 1
         format.add_literal(picture, start, pos)
         return format
 
+    # The largest width modifier allowed, as in the jsonata-js reference
+    _MAX_WIDTH = 100
+
     @staticmethod
     def _parse_width(wm: Optional[str]) -> Optional[int]:
         if wm is None or wm == "*":
             return None
-        else:
-            return int(wm)
+        width = int(wm)
+        if width > DateTimeUtils._MAX_WIDTH:
+            # it would produce a long string from a small expression
+            raise jexception.JException("D3142", -1, wm)
+        return width
 
     _days = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
     _months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
                "November", "December"]
 
     _iso8601_spec = None
+    _EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
 
     @staticmethod
     def format_datetime(millis: int, picture: Optional[str], timezone: Optional[str]) -> str:
@@ -636,7 +670,8 @@ class DateTimeUtils:
             format_spec = DateTimeUtils._analyse_datetime_picture(picture)
 
         offset_millis = (60 * offset_hours + offset_minutes) * 60 * 1000
-        date_time = datetime.datetime.fromtimestamp((millis + offset_millis) / 1000.0, datetime.timezone.utc)
+        # not fromtimestamp, which takes seconds as a float, and so is not exact to the millisecond in the far future
+        date_time = DateTimeUtils._EPOCH + datetime.timedelta(milliseconds=int(millis) + offset_millis)
         parts = []
         for part in format_spec.parts:
             if part.type == "literal":
@@ -666,28 +701,33 @@ class DateTimeUtils:
                     component_value = component_value.upper()
                 elif marker_spec.names == DateTimeUtils.TCase.LOWER:
                     component_value = component_value.casefold()
-                if marker_spec.width is not None and len(component_value) > marker_spec.width[1]:
+                if marker_spec.width is not None and marker_spec.width[1] is not None:
                     component_value = component_value[0:marker_spec.width[1]]
             else:
                 component_value = DateTimeUtils._format_integer(int(float(component_value)), marker_spec.integerFormat)
         elif marker_spec.component == 'f':
-            component_value = DateTimeUtils._format_integer(int(float(component_value)), marker_spec.integerFormat)
+            millis = int(float(component_value))
+            if marker_spec.integerFormat.primary == DateTimeUtils.Formats.DECIMAL:
+                component_value = DateTimeUtils._format_fractional_seconds(millis, marker_spec)
+            else:
+                component_value = DateTimeUtils._format_integer(millis, marker_spec.integerFormat)
         elif marker_spec.component == 'Z' or marker_spec.component == 'z':
             offset = offset_hours * 100 + offset_minutes
+            # Format the magnitude and add the sign once, so that it is not repeated on the minutes
+            # or lost when the hours are zero
             if marker_spec.integerFormat.regular:
-                component_value = DateTimeUtils._format_integer(offset, marker_spec.integerFormat)
+                component_value = DateTimeUtils._format_integer(abs(offset), marker_spec.integerFormat)
             else:
                 num_digits = marker_spec.integerFormat.mandatoryDigits
                 if num_digits == 1 or num_digits == 2:
-                    component_value = DateTimeUtils._format_integer(offset_hours, marker_spec.integerFormat)
+                    component_value = DateTimeUtils._format_integer(abs(offset_hours), marker_spec.integerFormat)
                     if offset_minutes != 0:
-                        component_value += ":" + DateTimeUtils.format_integer(offset_minutes, "00")
+                        component_value += ":" + DateTimeUtils.format_integer(abs(offset_minutes), "00")
                 elif num_digits == 3 or num_digits == 4:
-                    component_value = DateTimeUtils._format_integer(offset, marker_spec.integerFormat)
+                    component_value = DateTimeUtils._format_integer(abs(offset), marker_spec.integerFormat)
                 else:
                     raise RuntimeError(constants.Constants.ERR_MSG_TIMEZONE_FORMAT)
-            if offset >= 0:
-                component_value = "+" + component_value
+            component_value = ("-" if offset < 0 else "+") + component_value
             if marker_spec.component == 'z':
                 component_value = "GMT" + component_value
             if offset == 0 and marker_spec.presentation2 is not None and marker_spec.presentation2 == 't':
@@ -699,6 +739,44 @@ class DateTimeUtils:
             if marker_spec.names == DateTimeUtils.TCase.UPPER:
                 component_value = component_value.upper()
         return component_value
+
+    @staticmethod
+    def _fractional_seconds_digits(marker_spec: SpecPart) -> tuple[int, int]:
+        """The least and most digits of fractional seconds"""
+        # The empty modifier keeps any semicolon in the picture a grouping separator
+        format = DateTimeUtils._analyse_integer_picture(marker_spec.presentation1 + ";")
+        min_digits = format.mandatoryDigits
+        max_digits = min_digits + format.optionalDigits
+        if marker_spec.width is not None:
+            min_width, max_width = marker_spec.width
+            if min_width is not None:
+                min_digits = max(min_digits, min_width)
+            max_digits = max(max_digits, min_digits)
+            if max_width is not None:
+                max_digits = max(max_digits, max_width)
+        elif len(marker_spec.presentation1) == 1:
+            max_digits = 3  # a single digit allows the full millisecond precision
+        return min_digits, max_digits
+
+    @staticmethod
+    def _format_fractional_seconds(millis: int, marker_spec: SpecPart) -> str:
+        # XPath F&O 9.8.4.5: a decimal fraction is padded and truncated on the right, so 29 ms is .029 with [f1]
+        # and .02 with [f01].
+        picture = marker_spec.presentation1
+        # The empty modifier keeps any semicolon in the picture a grouping separator
+        format = DateTimeUtils._analyse_integer_picture(picture + ";")
+        min_digits, max_digits = DateTimeUtils._fractional_seconds_digits(marker_spec)
+
+        fraction = str(millis).zfill(3).rstrip("0").ljust(min_digits, "0")[:max_digits]
+        digits = [chr(format.zeroCode + int(digit)) for digit in fraction]
+        # Grouping separators are placed by counting digits from the left
+        position = 0
+        for character in picture:
+            if character == "#" or format.zeroCode <= ord(character) <= format.zeroCode + 9:
+                position += 1
+            elif position < len(digits):
+                digits[position] = character + digits[position]
+        return "".join(digits)
 
     @staticmethod
     def _get_datetime_fragment(date: datetime.datetime, component: str) -> str:
@@ -825,22 +903,16 @@ class DateTimeUtils:
 
     @staticmethod
     def _epoch_millis(value: datetime.datetime) -> int:
-        delta = value - datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
-        # Avoid floating-point seconds and truncate fractional milliseconds toward zero.
-        millis = abs(delta) // datetime.timedelta(milliseconds=1)
-        return -millis if delta.days < 0 else millis
+        delta = value - DateTimeUtils._EPOCH
+        # Avoid floating-point seconds, and round down: the digits after the third are ignored, also before 1970
+        return delta // datetime.timedelta(milliseconds=1)
 
     @staticmethod
     def parse_datetime(timestamp: Optional[str], picture: str) -> Optional[int]:
         format_spec = DateTimeUtils._analyse_datetime_picture(picture)
-        match_spec = DateTimeUtils._generate_regex(format_spec)
-        full_regex = "^"
-        for part in match_spec.parts:
-            full_regex += "(" + part.regex + ")"
-        full_regex += "$"
-        pattern = re.compile(full_regex, re.IGNORECASE)
-        match = pattern.search(timestamp)
-        if match is not None:
+        match_spec = DateTimeUtils._generate_matcher(format_spec)
+        values = DateTimeUtils.TimestampMatcher(match_spec.parts, timestamp).match()
+        if values is not None:
             dm_a = 161
             dm_b = 130
             dm_c = 84
@@ -849,15 +921,12 @@ class DateTimeUtils:
             tm_b = 47
 
             components = {}
-            i = 1
-            while i <= len(match.groups()):
-                mpart = match_spec.parts[i - 1]
+            for mpart, value in zip(match_spec.parts, values):
                 try:
-                    components[mpart.component] = mpart.parse(match.group(i))
-                except NotImplementedError as e:
+                    components[mpart.component] = mpart.parse(value)
+                except NotImplementedError:
                     # do nothing
                     pass
-                i += 1
 
             if not components:
                 # nothing specified
@@ -875,16 +944,17 @@ class DateTimeUtils:
             date_d = not date_c and DateTimeUtils._is_type(dm_d, mask)
 
             mask = 0
+            # am without an hour doesn't specify anything
+            only_am = components.get('h') is None and components.get('P') == 0
             for part in "PHhmsf":
                 mask <<= 1
-                if components.get(part) is not None:
+                if components.get(part) is not None and not (part == 'P' and only_am):
                     mask += 1
-                pass
 
             time_a = DateTimeUtils._is_type(tm_a, mask)
             time_b = not time_a and DateTimeUtils._is_type(tm_b, mask)
 
-            date_comps = "YB" if date_b else "XxwF" if date_c else "XWF" if date_d else "YMD"
+            date_comps = "Yd" if date_b else "XxwF" if date_c else "XWF" if date_d else "YMD"
             time_comps = "Phmsf" if time_b else "Hmsf"
             comps = date_comps + time_comps
 
@@ -897,6 +967,8 @@ class DateTimeUtils:
                     if start_specified:
                         components[part] = 1 if "MDd".find(part) != -1 else 0
                         end_specified = True
+                    elif part == 'P':
+                        components[part] = 0  # am, as in jsonata-js
                     else:
                         components[part] = int(float(DateTimeUtils._get_datetime_fragment(now, part)))
                 else:
@@ -939,63 +1011,103 @@ class DateTimeUtils:
         return ((~type & mask) == 0) and (type & mask) != 0
 
     @staticmethod
-    def _generate_regex(format_spec: PictureFormat) -> 'DateTimeUtils.PictureMatcher':
+    def _generate_matcher(format_spec: PictureFormat) -> 'DateTimeUtils.PictureMatcher':
         matcher = DateTimeUtils.PictureMatcher()
         for part in format_spec.parts:
             res = None
             if part.type == "literal":
-                res = DateTimeUtils.MatcherPart(re.escape(part.value))
+                res = DateTimeUtils.MatcherPart()
+                res.literal = DateTimeUtils._canonicalize(part.value)
             elif part.component == 'Z' or part.component == 'z':
                 separator = len(part.integerFormat.groupingSeparators) == 1 and part.integerFormat.regular
-                regex = ""
-                if part.component == 'z':
-                    regex = "GMT"
-                regex += "[-+][0-9]+"
+                res = DateTimeUtils.MatcherPartTimeZone(part, separator)
+                res.prefix = "GMT" if part.component == 'z' else ""
+                # With the 't' modifier, a UTC offset of zero is written as "Z"
+                res.utc_marker = part.presentation2 == 't'
+                # If directly followed by digits, the number of digits is fixed: the minutes after a separator, or
+                # else the hours in [Z01], or the hours and minutes in [Z0001]
+                digits = part.integerFormat.mandatoryDigits
+                fixed = part.integerFormat.parse_width != 0
                 if separator:
-                    regex += part.integerFormat.groupingSeparators[0].character + "[0-9]+"
-                if part.presentation2 == 't':
-                    regex = "(?:Z|" + regex + ")"
-                res = DateTimeUtils.MatcherPartTimeZone(regex, part, separator)
+                    grouping = part.integerFormat.groupingSeparators[0]
+                    res.separator = DateTimeUtils._canonicalize(grouping.character)
+                    if fixed:
+                        res.min_width = res.max_width = grouping.position
+                else:
+                    # [Z0] and [Z01] write any minutes as two digits after a colon
+                    res.minutes = digits <= 2
+                    if fixed and digits in (2, 4):
+                        res.min_width = res.max_width = digits
+            elif part.component == 'f' and part.integerFormat is not None:
+                res = DateTimeUtils.MatcherPartFraction(DateTimeUtils._DIGITS)
+                if (part.integerFormat.parse_width
+                        and part.integerFormat.primary == DateTimeUtils.Formats.DECIMAL):
+                    min_digits, max_digits = DateTimeUtils._fractional_seconds_digits(part)
+                    if min_digits == max_digits:
+                        res.min_width = res.max_width = min_digits
             elif part.integerFormat is not None:
-                res = DateTimeUtils._generate_regex_with_component(part.component, part.integerFormat)
+                res = DateTimeUtils._generate_component_matcher(part.component, part.integerFormat)
             else:
-                regex = "[a-zA-Z]+"
+                # The names are matched in any case, so [MN] and [Mn] read APRIL and april
                 lookup = {}
                 if part.component == 'M' or part.component == 'x':
                     i = 0
                     while i < len(DateTimeUtils._months):
                         if part.width is not None and part.width[1] is not None:
-                            lookup[DateTimeUtils._months[i][0:part.width[1]]] = i + 1
+                            lookup[DateTimeUtils._months[i][0:part.width[1]].lower()] = i + 1
                         else:
-                            lookup[DateTimeUtils._months[i]] = i + 1
+                            lookup[DateTimeUtils._months[i].lower()] = i + 1
                         i += 1
                 elif part.component == 'F':
                     i = 1
                     while i < len(DateTimeUtils._days):
                         if part.width is not None and part.width[1] is not None:
-                            lookup[DateTimeUtils._days[i][0:part.width[1]]] = i
+                            lookup[DateTimeUtils._days[i][0:part.width[1]].lower()] = i
                         else:
-                            lookup[DateTimeUtils._days[i]] = i
+                            lookup[DateTimeUtils._days[i].lower()] = i
                         i += 1
                 elif part.component == 'P':
                     lookup["am"] = 0
-                    lookup["AM"] = 0
                     lookup["pm"] = 1
-                    lookup["PM"] = 1
                 else:
                     raise RuntimeError(constants.Constants.ERR_MSG_INVALID_NAME_MODIFIER.format(part.component))
-                res = DateTimeUtils.MatcherPartLookup(regex, lookup)
+                res = DateTimeUtils.MatcherPartLookup(lookup)
             res.component = part.component
             matcher.parts.append(res)
         return matcher
 
-    class MatcherPart:
-        regex: str
-        component: Optional[str]
+    _DIGITS = "0123456789"
+    _LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    _ROMAN_DIGITS = "MDCLXVI"
 
-        def __init__(self, regex):
-            self.regex = regex
+    # Matches one part of a picture: a literal, a number in words, or a run of characters.
+    # All text is in the form returned by _canonicalize.
+    class MatcherPart:
+        component: Optional[str]
+        literal: Optional[str]  # the exact text
+        words: bool  # a number in words
+        chars: Optional[str]  # otherwise, the characters of the run
+        min_width: int  # the least and most characters of the run
+        max_width: Optional[int]
+        ordinal: bool  # the run is followed by th, st, nd or rd
+        # Only for a time zone
+        prefix: Optional[str]  # the text before the sign, or None if this is not a time zone
+        separator: Optional[str]  # between the hours and the minutes
+        minutes: bool  # the run can be followed by a colon and two digits
+        utc_marker: bool  # "Z" also matches
+
+        def __init__(self, chars=None):
             self.component = None
+            self.literal = None
+            self.words = False
+            self.chars = chars
+            self.min_width = 1
+            self.max_width = None
+            self.ordinal = False
+            self.prefix = None
+            self.separator = None
+            self.minutes = False
+            self.utc_marker = False
 
         def parse(self, value: str) -> int:
             raise NotImplementedError
@@ -1004,8 +1116,8 @@ class DateTimeUtils:
         _part: 'DateTimeUtils.SpecPart'
         _separator: bool
 
-        def __init__(self, regex, part, separator):
-            super().__init__(regex)
+        def __init__(self, part, separator):
+            super().__init__(DateTimeUtils._DIGITS)
             self._part = part
             self._separator = separator
 
@@ -1014,59 +1126,63 @@ class DateTimeUtils:
                 return 0
             if self._part.component == 'z':
                 value = value[3:]
+            # The sign applies to the whole offset, including the minutes when the hours are -00
+            sign = -1 if value.startswith('-') else 1
+            value = value[1:]
             offset_hours = 0
             offset_minutes = 0
             if self._separator:
-                offset_hours = int(value[0:value.find(self._part.integerFormat.groupingSeparators[0].character)])
-                offset_minutes = int(value[value.find(self._part.integerFormat.groupingSeparators[0].character) + 1:])
+                offset_hours, offset_minutes = map(int, re.findall("[0-9]+", value))
+            elif ':' in value:
+                hours, minutes = value.split(':')
+                offset_hours = int(hours)
+                offset_minutes = int(minutes)
+            elif len(value) <= 2:
+                offset_hours = int(value)
             else:
-                numdigits = len(value) - 1
-                if numdigits <= 2:
-                    offset_hours = int(value)
-                else:
-                    offset_hours = int(value[0:3])
-                    offset_minutes = int(value[3:])
-            # The sign applies to the minutes too, even when the hours are -00.
-            if value.startswith('-'):
-                offset_minutes = -offset_minutes
-            return offset_hours * 60 + offset_minutes
+                # The last two digits are the minutes: 0530 or 530
+                offset_hours = int(value[:-2])
+                offset_minutes = int(value[-2:])
+            return sign * (offset_hours * 60 + offset_minutes)
+
+    class MatcherPartFraction(MatcherPart):
+
+        def parse(self, value: str) -> int:
+            # A decimal fraction: 5 is 500 ms. Digits after the third are ignored.
+            return int(value[:3].ljust(3, "0"))
 
     class MatcherPartLookup(MatcherPart):
         _lookup: dict[str, int]
 
-        def __init__(self, regex, lookup):
-            super().__init__(regex)
+        def __init__(self, lookup):
+            super().__init__(DateTimeUtils._LETTERS)
             self._lookup = lookup
 
-        def parse(self, value: str) -> int:
-            return self._lookup[value]
+        def parse(self, value: str) -> Optional[int]:
+            # None for an unknown name, which is an error only if the component is needed
+            return self._lookup.get(value.lower())
 
     @staticmethod
-    def _generate_regex_with_component(component: Optional[str], format_spec: Optional[Format]) -> MatcherPart:
+    def _generate_component_matcher(component: Optional[str], format_spec: Optional[Format]) -> MatcherPart:
         is_upper = format_spec.case_type == DateTimeUtils.TCase.UPPER
         if format_spec.primary == DateTimeUtils.Formats.LETTERS:
-            regex = "[A-Z]+" if is_upper else "[a-z]+"
-            matcher = DateTimeUtils.MatcherPartLetters(regex, is_upper)
+            matcher = DateTimeUtils.MatcherPartLetters(DateTimeUtils._LETTERS, is_upper)
         elif format_spec.primary == DateTimeUtils.Formats.ROMAN:
-            regex = "[MDCLXVI]+" if is_upper else "[mdclxvi]+"
-            matcher = DateTimeUtils.MatcherPartRoman(regex, is_upper)
+            matcher = DateTimeUtils.MatcherPartRoman(DateTimeUtils._ROMAN_DIGITS, is_upper)
         elif format_spec.primary == DateTimeUtils.Formats.WORDS:
-            words = set(DateTimeUtils._word_values.keys())
-            words.add("and")
-            words.add("[\\-, ]")
-            regex = "(?:" + "|".join(words) + ")+"
-            matcher = DateTimeUtils.MatcherPartWords(regex)
+            matcher = DateTimeUtils.MatcherPartWords()
         elif format_spec.primary == DateTimeUtils.Formats.DECIMAL:
-            regex = "[0-9]+"
-            if component == 'Y':
-                regex = "[0-9]{2,4}"
-            elif (component == 'M') or (component == 'D') or (component == 'H') or (component == 'h') or (
-                    component == 'm') or (component == 's'):
-                regex = "[0-9]{1,2}"
-
-            if format_spec.ordinal:
-                regex += "(?:th|st|nd|rd)"
-            matcher = DateTimeUtils.MatcherPartDecimal(regex, format_spec)
+            matcher = DateTimeUtils.MatcherPartDecimal(format_spec)
+            if format_spec.parse_width >= 2:
+                # not for a single digit, so that [Y][M][D] reads 20181123
+                matcher.min_width = matcher.max_width = format_spec.parse_width
+            elif component == 'Y':
+                matcher.min_width = 2
+                matcher.max_width = max(4, format_spec.mandatoryDigits)
+            elif component is not None and component in "MDHhms":
+                # [M001] is written with leading zeros
+                matcher.max_width = max(2, format_spec.mandatoryDigits)
+            matcher.ordinal = format_spec.ordinal
         else:
             raise RuntimeError(constants.Constants.ERR_MSG_SEQUENCE_UNSUPPORTED)
         return matcher
@@ -1074,8 +1190,8 @@ class DateTimeUtils:
     class MatcherPartLetters(MatcherPart):
         _is_upper: bool
 
-        def __init__(self, regex, is_upper):
-            super().__init__(regex)
+        def __init__(self, chars, is_upper):
+            super().__init__(chars)
             self._is_upper = is_upper
 
         def parse(self, value: str) -> int:
@@ -1084,8 +1200,8 @@ class DateTimeUtils:
     class MatcherPartRoman(MatcherPart):
         _is_upper: bool
 
-        def __init__(self, regex, is_upper):
-            super().__init__(regex)
+        def __init__(self, chars, is_upper):
+            super().__init__(chars)
             self._is_upper = is_upper
 
         def parse(self, value: str) -> int:
@@ -1093,8 +1209,9 @@ class DateTimeUtils:
 
     class MatcherPartWords(MatcherPart):
 
-        def __init__(self, regex):
-            super().__init__(regex)
+        def __init__(self):
+            super().__init__()
+            self.words = True
 
         def parse(self, value: str) -> int:
             return DateTimeUtils.words_to_number(value.casefold())
@@ -1102,43 +1219,221 @@ class DateTimeUtils:
     class MatcherPartDecimal(MatcherPart):
         _format_spec: 'DateTimeUtils.Format'
 
-        def __init__(self, regex, format_spec):
-            super().__init__(regex)
+        def __init__(self, format_spec):
+            super().__init__(DateTimeUtils._DIGITS)
             self._format_spec = format_spec
 
         def parse(self, value: str) -> int:
             digits = value
             if self._format_spec.ordinal:
                 digits = value[0:len(value) - 2]
-            if self._format_spec.regular:
-                digits = "".join(digits.split(","))
-            else:
-                for sep in self._format_spec.groupingSeparators:
-                    digits = "".join(digits.split(sep.character))
-            if self._format_spec.zeroCode != 0x30:
-                chars = list(digits)
-                i = 0
-                while i < len(chars):
-                    chars[i] = chr(ord(chars[i]) - self._format_spec.zeroCode + 0x30)
-                    i += 1
-                digits = ''.join(chars)
-            return int(digits)
+            for character in {separator.character for separator in self._format_spec.groupingSeparators}:
+                digits = digits.replace(character, "")
+            zero = self._format_spec.zeroCode
+            digits = "".join(chr(ord(c) - zero + 0x30) if zero <= ord(c) <= zero + 9 else c for c in digits)
+            return int(DateTimeUtils._normalize_spaces(digits))
+
+    # More letters than this are always a number that is out of range in JSONata
+    _MAX_LETTERS = 218
 
     @staticmethod
     def letters_to_decimal(letters: str, a_char: str) -> int:
-        decimal = 0
-        chars = list(letters)
-        i = 0
-        while i < len(chars):
-            decimal += (ord(chars[len(chars) - i - 1]) - ord(a_char) + 1) * 26 ** i
-            i += 1
-        return decimal
+        if len(letters) <= DateTimeUtils._MAX_LETTERS:
+            decimal = 0
+            for letter in letters:
+                decimal = decimal * 26 + ord(letter) - ord(a_char) + 1
+            if decimal <= sys.float_info.max:
+                return decimal
+        raise jexception.JException("D1001", -1, letters[:20] + "...")
 
     class PictureMatcher:
         parts: list['DateTimeUtils.MatcherPart']
 
         def __init__(self):
             self.parts = []
+
+    @staticmethod
+    def _canonicalize(text: str) -> str:
+        """
+        Converts text to the form used to compare it in any case, like jsonata-js: each character in upper case, unless
+        that would change its length or make a non-ASCII character ASCII
+        """
+        if text.isascii():
+            return text.upper()
+        result = []
+        for char in text:
+            upper = char.upper()
+            result.append(upper if len(upper) == 1 and (char.isascii() or not upper.isascii()) else char)
+        return "".join(result)
+
+    class TimestampMatcher:
+        """
+        Finds the text matching each part of a picture. It finds the same match as a regex made by concatenating the
+        parts: each part takes as much as it can, then less until the rest of the timestamp matches. A regex can take a
+        very long time to find that a timestamp doesn't match. This records what has failed, so that the time taken is
+        proportional to the length of the timestamp times the number of parts.
+        """
+
+        # The largest length times number of parts, as in the jsonata-js reference
+        _MAX_MATCH_SIZE = 1_000_000
+
+        def __init__(self, parts: Sequence['DateTimeUtils.MatcherPart'], timestamp: str):
+            self.parts = parts
+            self.timestamp = timestamp
+            self.text = DateTimeUtils._canonicalize(timestamp)
+            self.length = len(timestamp)
+            self._run_ends = {}
+            self._occurrences = {}
+
+        def match(self) -> Optional[list[str]]:
+            """Returns the text of each part, or None if the timestamp doesn't match"""
+            count = len(self.parts)
+            # Each part matches at least one character
+            if count == 0 or count > self.length or count * (self.length + 1) > self._MAX_MATCH_SIZE:
+                return None
+            failed = [bytearray(self.length + 1) for _ in self.parts]
+            # for each part, the ends that have been tried (see _run) or reached by a number in words
+            tried = [{} for _ in self.parts]
+            starts = [0]
+            cursors = [self._ends(0, 0, tried[0])]
+            while cursors:
+                index = len(cursors) - 1
+                end = next(cursors[index], None)
+                if end is None:
+                    failed[index][starts.pop()] = 1
+                    cursors.pop()
+                elif index == count - 1:
+                    if end == self.length:
+                        return [self.timestamp[i:j] for i, j in zip(starts, starts[1:] + [end])]
+                elif not failed[index + 1][end]:
+                    starts.append(end)
+                    cursors.append(self._ends(index + 1, end, tried[index + 1]))
+            return None
+
+        def _ends(self, index: int, pos: int, tried: dict[int, int]) -> Iterator[int]:
+            """The positions where a part starting at pos can end, in the order that a regex would try them"""
+            part = self.parts[index]
+            if part.literal is not None:
+                return iter((pos + len(part.literal),) if self._occurs(part.literal, pos) else ())
+            if part.words:
+                return self._words(pos, tried)
+            return self._run(part, pos, tried)
+
+        def _run(self, part: 'DateTimeUtils.MatcherPart', pos: int, tried: dict[int, int]) -> Iterator[int]:
+            text = self.text
+            ends = self._run_ends.get(part.chars)
+            if ends is None:
+                ends = self._run_ends[part.chars] = self._find_run_ends(part.chars)
+            if part.prefix is not None:
+                if part.utc_marker and text.startswith("Z", pos):
+                    yield pos + 1
+                    return
+                if not text.startswith(part.prefix, pos):
+                    return
+                pos += len(part.prefix)
+                if not text.startswith(("-", "+"), pos):
+                    return
+                pos += 1
+                if part.separator is not None:
+                    hours_end = ends[pos]
+                    if hours_end == pos or not text.startswith(part.separator, hours_end):
+                        return
+                    pos = hours_end + len(part.separator)
+            end = ends[pos]
+            if end - pos < part.min_width:
+                return
+            if part.max_width is not None and end - pos > part.max_width:
+                if part.ordinal:
+                    return
+                end = pos + part.max_width
+            if part.ordinal:
+                if text.startswith(("TH", "ST", "ND", "RD"), end):
+                    yield end + 2
+                return
+            if part.minutes and text.startswith(":", end) and ends[end + 1] >= end + 3:
+                # The minutes are tried before the hours on their own
+                yield end + 3
+            low = pos + part.min_width
+            while True:
+                # Skip the ends that have been tried. Going back to this part means that they have failed. Each one
+                # links to a position before it, and the links followed are shortened.
+                while end in tried:
+                    link = tried[end]
+                    if link in tried:
+                        tried[end] = tried[link]
+                    end = link
+                if end < low:
+                    return
+                tried[end] = end - 1
+                yield end
+                end -= 1
+
+        def _words(self, pos: int, visited: dict[int, int]) -> Iterator[int]:
+            # Each position is only continued from once, as the ends found from there have already failed after that
+            if pos in visited:
+                return
+            path = [(pos, iter(self._words_at(pos)))]
+            while path:
+                start, words = path[-1]
+                word = next(words, None)
+                if word is None:
+                    path.pop()
+                    if path:
+                        yield start
+                else:
+                    end = start + len(word)
+                    if end not in visited and self.text.startswith(word, start):
+                        visited[end] = end
+                        path.append((end, iter(self._words_at(end))))
+
+        def _words_at(self, pos: int) -> Sequence[str]:
+            return DateTimeUtils._number_words.get(self.text[pos:pos + 1], ())
+
+        def _find_run_ends(self, chars: str) -> list[int]:
+            ends = [self.length] * (self.length + 1)
+            end = self.length
+            for i in range(self.length - 1, -1, -1):
+                if self.text[i] not in chars:
+                    end = i
+                ends[i] = end
+            return ends
+
+        def _occurs(self, literal: str, pos: int) -> bool:
+            if len(literal) <= 100:
+                return self.text.startswith(literal, pos)
+            # Comparing a long literal at each position could take time proportional to the square of the length
+            found = self._occurrences.get(literal)
+            if found is None:
+                found = self._occurrences[literal] = self._find_occurrences(literal)
+            return pos in found
+
+        def _find_occurrences(self, literal: str) -> set[int]:
+            """The positions where the literal occurs, found in a single pass (Knuth-Morris-Pratt)"""
+            found = set()
+            if len(literal) > self.length:
+                return found
+            # For each prefix of the literal, the length of its longest proper prefix that is also a suffix of it
+            overlap = [0] * len(literal)
+            matched = 0
+            for i in range(1, len(literal)):
+                while matched > 0 and literal[i] != literal[matched]:
+                    matched = overlap[matched - 1]
+                if literal[i] == literal[matched]:
+                    matched += 1
+                overlap[i] = matched
+            matched = 0
+            for i, char in enumerate(self.text):
+                while matched > 0 and char != literal[matched]:
+                    matched = overlap[matched - 1]
+                if char == literal[matched]:
+                    matched += 1
+                if matched == len(literal):
+                    found.add(i + 1 - matched)
+                    matched = overlap[matched - 1]
+            return found
+
+    # The words that a number can be made of, by their first letter, in the order that they are tried
+    _number_words: dict[str, list[str]] = {}
 
 
 DateTimeUtils._static_initializer()
