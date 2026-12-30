@@ -274,6 +274,7 @@ class DateTimeUtils:
         zeroCode: int
         mandatoryDigits: int
         optionalDigits: int
+        parse_width: int
         regular: bool
         groupingSeparators: list['DateTimeUtils.GroupingSeparator']
         token: Optional[str]
@@ -286,6 +287,7 @@ class DateTimeUtils:
             self.zeroCode = 0
             self.mandatoryDigits = 0
             self.optionalDigits = 0
+            self.parse_width = 0  # for parsing: the number of digits if directly followed by another number, or else 0
             self.regular = False
             self.groupingSeparators = []
             self.token = None
@@ -595,6 +597,13 @@ class DateTimeUtils:
                             w = def_.integerFormat.mandatoryDigits + def_.integerFormat.optionalDigits
                             if w >= 2:
                                 def_.n = w
+                if def_.integerFormat is not None and format.parts and (
+                        def_.integerFormat.primary == DateTimeUtils.Formats.DECIMAL or def_.component == 'f'):
+                    # If this number directly follows another one, then the number of digits of the previous one
+                    # must be fixed for parsing
+                    previous = format.parts[-1].integerFormat
+                    if previous is not None:
+                        previous.parse_width = previous.mandatoryDigits
                 if def_.component == 'Z' or def_.component == 'z':
                     # an offset has no ordinal form, so the 'o' modifier is ignored
                     def_.integerFormat = DateTimeUtils._analyse_integer_picture(def_.presentation1)
@@ -616,6 +625,7 @@ class DateTimeUtils:
                "November", "December"]
 
     _iso8601_spec = None
+    _EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
 
     @staticmethod
     def format_datetime(millis: int, picture: Optional[str], timezone: Optional[str]) -> str:
@@ -636,7 +646,8 @@ class DateTimeUtils:
             format_spec = DateTimeUtils._analyse_datetime_picture(picture)
 
         offset_millis = (60 * offset_hours + offset_minutes) * 60 * 1000
-        date_time = datetime.datetime.fromtimestamp((millis + offset_millis) / 1000.0, datetime.timezone.utc)
+        # not fromtimestamp, which takes seconds as a float, and so is not exact to the millisecond in the far future
+        date_time = DateTimeUtils._EPOCH + datetime.timedelta(milliseconds=int(millis) + offset_millis)
         parts = []
         for part in format_spec.parts:
             if part.type == "literal":
@@ -666,7 +677,7 @@ class DateTimeUtils:
                     component_value = component_value.upper()
                 elif marker_spec.names == DateTimeUtils.TCase.LOWER:
                     component_value = component_value.casefold()
-                if marker_spec.width is not None and len(component_value) > marker_spec.width[1]:
+                if marker_spec.width is not None and marker_spec.width[1] is not None:
                     component_value = component_value[0:marker_spec.width[1]]
             else:
                 component_value = DateTimeUtils._format_integer(int(float(component_value)), marker_spec.integerFormat)
@@ -706,12 +717,10 @@ class DateTimeUtils:
         return component_value
 
     @staticmethod
-    def _format_fractional_seconds(millis: int, marker_spec: SpecPart) -> str:
-        # XPath F&O 9.8.4.5: a decimal fraction is padded and truncated on the right, so 29 ms is .029 with [f1]
-        # and .02 with [f01].
-        picture = marker_spec.presentation1
+    def _fractional_seconds_digits(marker_spec: SpecPart) -> tuple[int, int]:
+        """The least and most digits of fractional seconds"""
         # The empty modifier keeps any semicolon in the picture a grouping separator
-        format = DateTimeUtils._analyse_integer_picture(picture + ";")
+        format = DateTimeUtils._analyse_integer_picture(marker_spec.presentation1 + ";")
         min_digits = format.mandatoryDigits
         max_digits = min_digits + format.optionalDigits
         if marker_spec.width is not None:
@@ -721,8 +730,18 @@ class DateTimeUtils:
             max_digits = max(max_digits, min_digits)
             if max_width is not None:
                 max_digits = max(max_digits, max_width)
-        elif len(picture) == 1:
+        elif len(marker_spec.presentation1) == 1:
             max_digits = 3  # a single digit allows the full millisecond precision
+        return min_digits, max_digits
+
+    @staticmethod
+    def _format_fractional_seconds(millis: int, marker_spec: SpecPart) -> str:
+        # XPath F&O 9.8.4.5: a decimal fraction is padded and truncated on the right, so 29 ms is .029 with [f1]
+        # and .02 with [f01].
+        picture = marker_spec.presentation1
+        # The empty modifier keeps any semicolon in the picture a grouping separator
+        format = DateTimeUtils._analyse_integer_picture(picture + ";")
+        min_digits, max_digits = DateTimeUtils._fractional_seconds_digits(marker_spec)
 
         fraction = str(millis).zfill(3).rstrip("0").ljust(min_digits, "0")[:max_digits]
         digits = [chr(format.zeroCode + int(digit)) for digit in fraction]
@@ -860,7 +879,7 @@ class DateTimeUtils:
 
     @staticmethod
     def _epoch_millis(value: datetime.datetime) -> int:
-        delta = value - datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+        delta = value - DateTimeUtils._EPOCH
         # Avoid floating-point seconds and truncate fractional milliseconds toward zero.
         millis = abs(delta) // datetime.timedelta(milliseconds=1)
         return -millis if delta.days < 0 else millis
@@ -933,6 +952,8 @@ class DateTimeUtils:
                     if start_specified:
                         components[part] = 1 if "MDd".find(part) != -1 else 0
                         end_specified = True
+                    elif part == 'P':
+                        components[part] = 0  # am, as in jsonata-js
                     else:
                         components[part] = int(float(DateTimeUtils._get_datetime_fragment(now, part)))
                 else:
@@ -986,9 +1007,14 @@ class DateTimeUtils:
                 regex = ""
                 if part.component == 'z':
                     regex = "GMT"
-                regex += "[-+][0-9]+"
+                # If directly followed by digits, the number of digits is fixed: the minutes after a separator, or
+                # else the hours in [Z01], or the hours and minutes in [Z0001]
+                digits = part.integerFormat.mandatoryDigits
+                fixed = part.integerFormat.parse_width != 0
+                regex += "[-+][0-9]" + (f"{{{digits}}}" if fixed and not separator and digits in (2, 4) else "+")
                 if separator:
-                    regex += part.integerFormat.groupingSeparators[0].character + "[0-9]+"
+                    grouping = part.integerFormat.groupingSeparators[0]
+                    regex += grouping.character + "[0-9]" + (f"{{{grouping.position}}}" if fixed else "+")
                 elif part.integerFormat.mandatoryDigits <= 2:
                     # [Z0] and [Z01] write any minutes as two digits after a colon
                     regex += "(?::[0-9]{2})?"
@@ -996,7 +1022,13 @@ class DateTimeUtils:
                     regex = "(?:Z|" + regex + ")"
                 res = DateTimeUtils.MatcherPartTimeZone(regex, part, separator)
             elif part.component == 'f' and part.integerFormat is not None:
-                res = DateTimeUtils.MatcherPartFraction("[0-9]+")
+                regex = "[0-9]+"
+                if (part.integerFormat.parse_width
+                        and part.integerFormat.primary == DateTimeUtils.Formats.DECIMAL):
+                    min_digits, max_digits = DateTimeUtils._fractional_seconds_digits(part)
+                    if min_digits == max_digits:
+                        regex = f"[0-9]{{{min_digits}}}"
+                res = DateTimeUtils.MatcherPartFraction(regex)
             elif part.integerFormat is not None:
                 res = DateTimeUtils._generate_regex_with_component(part.component, part.integerFormat)
             else:
@@ -1107,12 +1139,14 @@ class DateTimeUtils:
             matcher = DateTimeUtils.MatcherPartWords(regex)
         elif format_spec.primary == DateTimeUtils.Formats.DECIMAL:
             regex = "[0-9]+"
-            if component == 'Y':
-                regex = "[0-9]{2,4}"
-            elif (component == 'M') or (component == 'D') or (component == 'H') or (component == 'h') or (
-                    component == 'm') or (component == 's'):
-                regex = "[0-9]{1,2}"
-
+            if format_spec.parse_width >= 2:
+                # not for a single digit, so that [Y][M][D] reads 20181123
+                regex = f"[0-9]{{{format_spec.parse_width}}}"
+            elif component == 'Y':
+                regex = f"[0-9]{{2,{max(4, format_spec.mandatoryDigits)}}}"
+            elif component is not None and component in "MDHhms":
+                # [M001] is written with leading zeros
+                regex = f"[0-9]{{1,{max(2, format_spec.mandatoryDigits)}}}"
             if format_spec.ordinal:
                 regex += "(?:th|st|nd|rd)"
             matcher = DateTimeUtils.MatcherPartDecimal(regex, format_spec)
