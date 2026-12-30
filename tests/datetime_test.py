@@ -260,3 +260,13 @@ def test_to_millis_unknown_name():
 def test_parse_integer_grouping_separators(value, picture, expected):
     data = {"value": value, "picture": picture}
     assert jsonata.Jsonata('$parseInteger(value, picture)').evaluate(data) == expected
+
+
+@pytest.mark.parametrize("stamp, picture, expected", [
+    ("fourthmarch 1971", "[Dwo][Mn] [Y]", 36892800000),
+    ("SixteenthMay 2013", "[DWwo][MNn] [Y]", 1368662400000),
+    ("sixtiethday 2024", "[dwo]day [Y]", 1709164800000),
+])
+def test_to_millis_words_directly_before_text(stamp, picture, expected):
+    data = {"stamp": stamp, "picture": picture}
+    assert jsonata.Jsonata('$toMillis(stamp, picture)').evaluate(data) == expected

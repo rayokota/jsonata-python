@@ -1132,9 +1132,9 @@ class DateTimeUtils:
             regex = "[MDCLXVI]+" if is_upper else "[mdclxvi]+"
             matcher = DateTimeUtils.MatcherPartRoman(regex, is_upper)
         elif format_spec.primary == DateTimeUtils.Formats.WORDS:
-            words = set(DateTimeUtils._word_values.keys())
-            words.add("and")
-            words.add("[\\-, ]")
+            # The longest words first, so that "fourth" is not read as "four", whatever follows it
+            words = sorted([*DateTimeUtils._word_values, "and"], key=lambda word: (-len(word), word))
+            words.append("[\\-, ]")
             regex = "(?:" + "|".join(words) + ")+"
             matcher = DateTimeUtils.MatcherPartWords(regex)
         elif format_spec.primary == DateTimeUtils.Formats.DECIMAL:
