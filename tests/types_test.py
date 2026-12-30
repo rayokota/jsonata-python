@@ -68,3 +68,20 @@ class TestTypes:
         assert jsonata.Jsonata("-7.5 % 2").evaluate({}) == -1.5
         assert jsonata.Jsonata("7 % 2.5").evaluate({}) == 2
         assert jsonata.Jsonata("-5 % 3").evaluate({}) == -2
+
+    @pytest.mark.parametrize("value, expected", [
+        ("12.50", 12.5), ("-1e2", -100), ("007", 7),
+        ("0x1f", 31), ("0X1F", 31), ("0o17", 15), ("0O17", 15), ("0b11", 3), ("0B11", 3),
+    ])
+    def test_number_from_string(self, value, expected):
+        assert jsonata.Jsonata("$number($)").evaluate(value) == expected
+
+    @pytest.mark.parametrize("value", [
+        "", "abc", " 1", "1.", ".5", "+5", "1_000", "nan", "inf", "Infinity", "1e999",
+        "0x", "0xg", "0b2", "0b1_1", "-0x1", "5\n", "\u0665",
+    ])
+    def test_number_from_invalid_string(self, value):
+        with pytest.raises(jsonata.JException) as exc_info:
+            jsonata.Jsonata("$number($)").evaluate(value)
+        assert exc_info.value.error == "D3030"
+        assert exc_info.value.current == value
