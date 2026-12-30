@@ -1014,7 +1014,7 @@ class DateTimeUtils:
                 regex += "[-+][0-9]" + (f"{{{digits}}}" if fixed and not separator and digits in (2, 4) else "+")
                 if separator:
                     grouping = part.integerFormat.groupingSeparators[0]
-                    regex += grouping.character + "[0-9]" + (f"{{{grouping.position}}}" if fixed else "+")
+                    regex += re.escape(grouping.character) + "[0-9]" + (f"{{{grouping.position}}}" if fixed else "+")
                 elif part.integerFormat.mandatoryDigits <= 2:
                     # [Z0] and [Z01] write any minutes as two digits after a colon
                     regex += "(?::[0-9]{2})?"
@@ -1092,8 +1092,7 @@ class DateTimeUtils:
             offset_hours = 0
             offset_minutes = 0
             if self._separator:
-                offset_hours = int(value[0:value.find(self._part.integerFormat.groupingSeparators[0].character)])
-                offset_minutes = int(value[value.find(self._part.integerFormat.groupingSeparators[0].character) + 1:])
+                offset_hours, offset_minutes = map(int, re.findall("[0-9]+", value))
             elif ':' in value:
                 hours, minutes = value.split(':')
                 offset_hours = int(hours)
@@ -1119,8 +1118,9 @@ class DateTimeUtils:
             super().__init__(regex)
             self._lookup = lookup
 
-        def parse(self, value: str) -> int:
-            return self._lookup[value.lower()]
+        def parse(self, value: str) -> Optional[int]:
+            # None for an unknown name, which is an error only if the component is needed
+            return self._lookup.get(value.lower())
 
     @staticmethod
     def _generate_regex_with_component(component: Optional[str], format_spec: Optional[Format]) -> MatcherPart:
@@ -1193,18 +1193,10 @@ class DateTimeUtils:
             digits = value
             if self._format_spec.ordinal:
                 digits = value[0:len(value) - 2]
-            if self._format_spec.regular:
-                digits = "".join(digits.split(","))
-            else:
-                for sep in self._format_spec.groupingSeparators:
-                    digits = "".join(digits.split(sep.character))
-            if self._format_spec.zeroCode != 0x30:
-                chars = list(digits)
-                i = 0
-                while i < len(chars):
-                    chars[i] = chr(ord(chars[i]) - self._format_spec.zeroCode + 0x30)
-                    i += 1
-                digits = ''.join(chars)
+            for separator in self._format_spec.groupingSeparators:
+                digits = digits.replace(separator.character, "")
+            zero = self._format_spec.zeroCode
+            digits = "".join(chr(ord(c) - zero + 0x30) if zero <= ord(c) <= zero + 9 else c for c in digits)
             return int(digits)
 
     @staticmethod

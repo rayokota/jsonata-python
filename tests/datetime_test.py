@@ -214,3 +214,49 @@ def test_to_millis_12_hour_time_only():
 def test_from_millis_widths_and_brackets(millis, picture, expected):
     data = {"millis": millis, "picture": picture}
     assert jsonata.Jsonata('$fromMillis(millis, picture)').evaluate(data) == expected
+
+
+@pytest.mark.parametrize("offset, marker, expected", [
+    ("+05.30", "[Z00.00]", 1521743400000),
+    ("-05*30", "[Z00*00]", 1521783000000),
+    ("+05(30", "[Z00(00]", 1521743400000),
+    ("+05+30", "[Z00+00]", 1521743400000),
+    ("-05-30", "[Z00-00]", 1521783000000),
+    ("+05|30", "[Z00|00]", 1521743400000),
+    ("+05H30", "[Z00h00]", 1521743400000),
+    ("GMT-05.30", "[z00.00]", 1521783000000),
+    ("+0530", "[Z00.00]", None),
+    ("+05x30", "[Z00.00]", None),
+])
+def test_to_millis_offset_separators(offset, marker, expected):
+    data = {"stamp": "2018-03-23 " + offset, "picture": "[Y0001]-[M01]-[D01] " + marker}
+    assert jsonata.Jsonata('$toMillis(stamp, picture)').evaluate(data) == expected
+
+
+def test_to_millis_unknown_name():
+    # the name of the day is not needed
+    expr = jsonata.Jsonata("$toMillis('fri 23 March 2018', '[FNn] [D] [MNn] [Y]')")
+    assert expr.evaluate(None) == 1521763200000
+    with pytest.raises(RuntimeError):
+        jsonata.Jsonata("$toMillis('23 mrach 2018', '[D] [MNn] [Y]')").evaluate(None)
+
+
+@pytest.mark.parametrize("value, picture, expected", [
+    ("1.234", "#.##0", 1234),
+    ("1,234", "#,##0", 1234),
+    ("1 234", "# ##0", 1234),
+    ("1:234", "#:##0", 1234),
+    ("1*234", "#*##0", 1234),
+    ("1,234,567", "#,##0", 1234567),
+    ("1.234.567", "#.##0", 1234567),
+    ("-1.234", "#.##0", -1234),
+    ("12.34.5", "0.00.0", 12345),
+    ("1.234th", "#.##0;o", 1234),
+    ("12th", "0;o", 12),
+    ("1\U0001f600234", "#\U0001f600##0", 1234),
+    ("\u0661\u066c\u0662\u0663\u0664", "#\u066c##\u0660", 1234),
+    ("42", "\u0660", 42),
+])
+def test_parse_integer_grouping_separators(value, picture, expected):
+    data = {"value": value, "picture": picture}
+    assert jsonata.Jsonata('$parseInteger(value, picture)').evaluate(data) == expected
