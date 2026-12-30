@@ -5,6 +5,14 @@ import pytest
 from jsonata import jexception
 
 
+@pytest.mark.parametrize("stamp", ["foo", "", "20", "2024-13", "2023-02-29", "2024-02-29T25:00:00Z"])
+def test_to_millis_invalid_timestamp(stamp):
+    with pytest.raises(jexception.JException) as exc_info:
+        jsonata.Jsonata("$toMillis(stamp)").evaluate({"stamp": stamp})
+    assert exc_info.value.error == "D3110"
+    assert exc_info.value.current == stamp
+
+
 @pytest.mark.parametrize("marker, zone, minutes", [
     ("Z01:01", "-03:30", -210),
     ("Z0101", "-0030", -30),
