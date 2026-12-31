@@ -56,6 +56,30 @@ class TestArray:
             expr.evaluate(None)
         assert "custom error" in str(exc_info.value)
 
+    def test_sort_without_function(self):
+        for values, expected in (([2, 1.5, 3], [1.5, 2, 3]), (["b", "a"], ["a", "b"]), ([True], [True]), ([], [])):
+            assert jsonata.Jsonata("$sort(v)").evaluate({"v": values}) == expected
+
+    def test_sort_without_function_needs_numbers_or_strings(self):
+        for values in ([True, False], [1, True], [False, 0], [1, "x"], [[2], [1]], [{"a": 1}, {"a": 2}], [None, 1]):
+            with pytest.raises(jsonata.JException) as e:
+                jsonata.Jsonata("$sort(v)").evaluate({"v": values})
+            assert e.value.error == "D3070", values
+
+    def test_in_booleans_and_numbers(self):
+        for expr in ("true in [1, 2]", "false in [0]", "1 in [true]", "0 in [false]", "true in 1", "0 in false"):
+            assert jsonata.Jsonata(expr).evaluate({}) is False, expr
+        for expr in ("true in [1, true]", "false in [0, false]", "1 in [true, 1]", "1 in [1.0]", "true in true", "'a' in ['b', 'a']"):
+            assert jsonata.Jsonata(expr).evaluate({}) is True, expr
+        assert jsonata.Jsonata("codes[$ in [1, 2]]").evaluate({"codes": [True, 1, False, 2]}) == [1, 2]
+
+    def test_in_arrays_and_objects(self):
+        # They are only equal to themselves
+        for expr in ("[1] in [[1]]", "{'a': 1} in [{'a': 1}]"):
+            assert jsonata.Jsonata(expr).evaluate({}) is False, expr
+        assert jsonata.Jsonata("($x := {'a': 1}; $x in [2, $x])").evaluate({}) is True
+        assert jsonata.Jsonata("a in [a]").evaluate({"a": {"b": 1}}) is True
+
     def test_distinct_booleans_and_numbers(self):
         expr = jsonata.Jsonata("$distinct(values).$type($)")
         data = {"values": [True, 1, 1.0, 0, False, True, False]}
