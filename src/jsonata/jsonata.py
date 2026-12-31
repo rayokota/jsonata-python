@@ -915,7 +915,7 @@ class Jsonata:
             rhs = [rhs]
 
         for item in rhs:
-            if item == lhs:
+            if item == lhs and utils.Utils.is_deep_equal(item, lhs):
                 result = True
                 break
 
