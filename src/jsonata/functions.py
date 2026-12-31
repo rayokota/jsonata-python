@@ -1880,6 +1880,9 @@ class Functions:
         if comparator is not None:
             result = sorted(result, key=Functions.Comparator(comparator).key())
         else:
+            # The default order is only for numbers or strings
+            if not utils.Utils.is_array_of_numbers(result) and not utils.Utils.is_array_of_strings(result):
+                raise jexception.JException("D3070", -1)
             result = sorted(result)
 
         return result

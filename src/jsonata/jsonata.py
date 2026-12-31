@@ -914,8 +914,10 @@ class Jsonata:
         if not (isinstance(rhs, list)):
             rhs = [rhs]
 
+        # Like === in jsonata-js, a list or dictionary is only equal to itself
+        by_identity = isinstance(lhs, (list, dict))
         for item in rhs:
-            if item == lhs:
+            if item is lhs if by_identity else utils.Utils.is_deep_equal(item, lhs):
                 result = True
                 break
 
