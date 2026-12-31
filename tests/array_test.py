@@ -51,3 +51,15 @@ class TestArray:
         assert len(result) == 2
         assert type(result[0]["v"][0]) is int
         assert result[1]["v"][0] is True
+
+    def test_distinct_shared_subarray(self):
+        class SharedList(list):
+            def __iter__(self):
+                raise AssertionError("A shared list should not be traversed for equality")
+
+        shared = SharedList([0])
+        rows = [{"v": shared}, {"v": shared}, {"v": [2]}]
+        result = jsonata.Functions.distinct(rows)
+        assert len(result) == 2
+        assert result[0] is rows[0]
+        assert result[1] is rows[2]

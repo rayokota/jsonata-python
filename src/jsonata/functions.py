@@ -2011,7 +2011,7 @@ class Functions:
             if not isinstance(el, (list, dict)) and el not in (0, 1):
                 continue
             index = results.index(el)
-            while results[index] is not el and not utils.Utils.is_deep_equal(results[index], el):
+            while not utils.Utils.is_deep_equal(results[index], el):
                 try:
                     index = results.index(el, index + 1)
                 except ValueError:

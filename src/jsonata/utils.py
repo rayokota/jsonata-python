@@ -130,6 +130,8 @@ class Utils:
 
     @staticmethod
     def is_deep_equal(lhs: Optional[Any], rhs: Optional[Any]) -> bool:
+        if lhs is rhs and isinstance(lhs, (list, dict)):
+            return True
         if isinstance(lhs, list) and isinstance(rhs, list):
             if len(lhs) != len(rhs):
                 return False
