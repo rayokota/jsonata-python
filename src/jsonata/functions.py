@@ -1951,6 +1951,18 @@ class Functions:
         for el in arr:
             if el not in results:
                 results.append(el)
+                continue
+
+            # Only 0 and 1 can compare equal to booleans, including inside arrays and objects.
+            if not isinstance(el, (list, dict)) and el not in (0, 1):
+                continue
+            index = results.index(el)
+            while not utils.Utils.is_deep_equal(results[index], el):
+                try:
+                    index = results.index(el, index + 1)
+                except ValueError:
+                    results.append(el)
+                    break
 
         return results
 
