@@ -34,6 +34,12 @@ from jsonata import jexception, utils
 from jsonata.regex_engine import CompiledPattern, RegexEngine, RegexFlags, default_regex_engine
 
 _NUMBER_PATTERN = re.compile(r"^-?(0|([1-9][0-9]*))(\.[0-9]+)?([Ee][-+]?[0-9]+)?")
+_SURROGATE_PAIR_PATTERN = re.compile(r"[\ud800-\udbff][\udc00-\udfff]")
+
+
+def _join_surrogate_pair(match: re.Match) -> str:
+    high, low = match.group()
+    return chr(0x10000 + ((ord(high) - 0xd800) << 10) + (ord(low) - 0xdc00))
 
 
 class Tokenizer:
@@ -263,6 +269,8 @@ class Tokenizer:
 
                 elif current_char == quote_type:
                     self.position += 1
+                    # A character above U+FFFF can be written as two escapes, as in "\ud83d\ude00"
+                    qstr = _SURROGATE_PAIR_PATTERN.sub(_join_surrogate_pair, qstr)
                     return self.create("string", qstr)
                 else:
                     qstr += current_char
