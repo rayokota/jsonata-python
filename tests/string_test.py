@@ -134,6 +134,24 @@ class TestString:
         assert jsonata.Jsonata("$string($)").evaluate({"a": str('\n')}) == "{\"a\":\"\\n\"}"
         assert jsonata.Jsonata("$string($)").evaluate({"a": "</"}) == "{\"a\":\"</\"}"
 
+    def test_escaped_surrogate_pair(self):
+        def evaluate(expr):
+            return jsonata.Jsonata(expr).evaluate(None)
+        # Two escapes that form a surrogate pair are one character
+        assert evaluate(r"'\ud83d\ude00'") == "😀"
+        assert evaluate(r'"a\uD83D\uDE00\ud834\udd1eb"') == "a😀𝄞b"
+        assert evaluate(r"'\ud800\udc00\udbff\udfff'") == "\U00010000\U0010ffff"
+        assert evaluate(r"'\ud83d\ude00' = '😀'") is True
+        assert evaluate(r"$length('\ud83d\ude00')") == 1
+        assert evaluate(r"$encodeUrlComponent('\ud83d\ude00')") == "%F0%9F%98%80"
+        assert evaluate(r"{'\ud83d\ude00': 1}") == {"😀": 1}
+        # Surrogates that don't form a pair are unchanged
+        assert evaluate(r"'\ud83d'") == "\ud83d"
+        assert evaluate(r"'\ude00\ud83d'") == "\ude00\ud83d"
+        assert evaluate(r"'\ud83d\ud83d\ude00'") == "\ud83d😀"
+        # An escaped backslash doesn't start a Unicode escape
+        assert evaluate(r"'\\ud83d\\ude00'") == r"\ud83d\ude00"
+
     def test_replace(self):
         assert jsonata.Jsonata("$replace('hello', '.', '')").evaluate(None) == "hello"
         assert jsonata.Jsonata("$replace('hello', 'l', 'x')").evaluate(None) == "hexxo"

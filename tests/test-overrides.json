@@ -28,11 +28,6 @@
 
 
     {
-      "name": "function-length/case004.json",
-      "alternateResult": 2,
-      "reason": "Discrepancy in Python when handling UTF-16 surrogate pairs"
-    },
-    {
       "name": "function-tomillis/case009.json",
       "alternateResult": 1517656533000,
       "ignoreError": true,
