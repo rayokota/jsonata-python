@@ -1285,10 +1285,10 @@ class Functions:
         if radix is None:
             radix = 10
         else:
-            radix = int(radix)
+            radix = round(radix)
 
         if radix < 2 or radix > 36:
-            raise jexception.JException("D3100", radix)
+            raise jexception.JException("D3100", -1, radix)
 
         result = Functions.base_repr(int(value), radix).lower()
 

@@ -80,6 +80,17 @@ class TestString:
     def test_array(self):
         assert jsonata.Jsonata("[1..5].$string()").evaluate(None) == ["1", "2", "3", "4", "5"]
 
+    @pytest.mark.parametrize("radix,expected", [(1.5, "10000"), (2.5, "10000"), (3.5, "100"), (15.8, "10")])
+    def test_format_base_rounds_radix(self, radix, expected):
+        assert jsonata.Jsonata("$formatBase(16, radix)").evaluate({"radix": radix}) == expected
+
+    @pytest.mark.parametrize("radix", [36.6, 37])
+    def test_format_base_reports_rounded_radix(self, radix):
+        with pytest.raises(jsonata.JException) as exc_info:
+            jsonata.Jsonata("$formatBase(16, radix)").evaluate({"radix": radix})
+        assert exc_info.value.error == "D3100"
+        assert exc_info.value.current == 37
+
     def test_format_integer_rounds_down(self):
         assert jsonata.Jsonata("$formatInteger(2.7, '1')").evaluate(None) == "2"
         assert jsonata.Jsonata("$formatInteger(-2.5, '1')").evaluate(None) == "-3"
