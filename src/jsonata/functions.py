@@ -1022,10 +1022,6 @@ class Functions:
             return None
         elif math.isnan(value):
             return decimal_format.get('NaN', 'NaN')
-        elif isinstance(value, float):
-            value = decimal.Decimal.from_float(value)
-        elif not isinstance(value, decimal.Decimal):
-            value = decimal.Decimal(value)
 
         minus_sign = decimal_format.get('minus-sign', '-')
 
@@ -1051,20 +1047,12 @@ class Functions:
         elif subpic.endswith(percent_sign):
             suffix = percent_sign
             subpic = subpic[:-len(percent_sign)]
-
-            if value.as_tuple().exponent < 0:
-                value *= 100
-            else:
-                value = decimal.Decimal(int(value) * 100)
+            value *= 100
 
         elif subpic.endswith(per_mille_sign):
             suffix = per_mille_sign
             subpic = subpic[:-len(per_mille_sign)]
-
-            if value.as_tuple().exponent < 0:
-                value *= 1000
-            else:
-                value = decimal.Decimal(int(value) * 1000)
+            value *= 1000
 
         else:
             for k, ch in enumerate(reversed(subpic)):
@@ -1076,6 +1064,12 @@ class Functions:
             else:
                 suffix = subpic
                 subpic = ''
+
+        if isinstance(value, float):
+            # use the digits the number is written with, not those of its exact binary value
+            value = decimal.Decimal(repr(float(value)))
+        elif not isinstance(value, decimal.Decimal):
+            value = decimal.Decimal(value)
 
         exp_fmt = None
         if exponent_pattern is not None:
@@ -1122,10 +1116,7 @@ class Functions:
             exp = decimal.Decimal('.' + '0' * k + '1')
 
         try:
-            if value > 0:
-                value = value.quantize(exp, rounding='ROUND_HALF_UP')
-            else:
-                value = value.quantize(exp, rounding='ROUND_HALF_DOWN')
+            value = value.quantize(exp, rounding='ROUND_HALF_EVEN')
             if exp_fmt and value and value.adjusted() >= num_digits:
                 # rounding added a digit to the mantissa, as in 9.99 -> 10.0
                 exp_value += 1

@@ -50,8 +50,27 @@ class TestString:
             assert format_number(1, picture) == "0.1e1"
             assert format_number(0.5, picture) == "0.5e0"
             assert format_number(-0.5, picture) == "-0.5e0"
-            assert format_number(25, picture) == "0.3e2"
+            assert format_number(25, picture) == "0.2e2"
+            assert format_number(35, picture) == "0.4e2"
             assert format_number(0.002, picture) == "0.2e-2"
+
+    def test_format_number_rounding(self):
+        def format_number(value, picture):
+            return jsonata.Jsonata("$formatNumber(value, picture)").evaluate({"value": value, "picture": picture})
+        # Halves are rounded to even, as in $round
+        assert format_number(2.5, "0") == "2"
+        assert format_number(3.5, "0") == "4"
+        assert format_number(-3.5, "0") == "-4"
+        assert format_number(0.125, "0.00") == "0.12"
+        # 1.115 is a half, although the double is slightly less, and 2.345 although it is slightly more
+        assert format_number(1.115, "0.00") == "1.12"
+        assert format_number(-1.115, "0.00") == "-1.12"
+        assert format_number(2.345, "0.00") == "2.34"
+        assert format_number(0.125, "0%") == "12%"
+        assert format_number(0.0035, "0‰") == "4‰"
+        # 0.575 * 100 is less than 57.5, as in JavaScript
+        assert format_number(0.575, "0%") == "57%"
+        assert format_number(12, "0%") == "1200%"
 
     def test_rounded_number(self):
         # Non-integers are rounded to 15 significant digits, with no exponent if that leaves an integer
