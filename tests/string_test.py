@@ -90,6 +90,15 @@ class TestString:
         # Python integers keep all their digits
         assert jsonata.Jsonata("$string($)").evaluate({"id": 1234567890123456789}) == '{"id":1234567890123456789}'
 
+    def test_non_ascii_in_arrays_and_objects(self):
+        # Like JSON.stringify, only characters that JSON requires to be escaped are escaped
+        assert jsonata.Jsonata("$string($)").evaluate({"größe": ["é", "日本", "😀", "a\n"]}) \
+            == '{"größe":["é","日本","😀","a\\n"]}'
+        assert jsonata.Jsonata("$string($, true)").evaluate(["é"]) == '[\n  "é"\n]'
+        assert jsonata.Jsonata("'name: ' & $").evaluate(["Zoë"]) == 'name: ["Zoë"]'
+        # A lone surrogate can't be written as UTF-8, so it stays escaped
+        assert jsonata.Jsonata("$string($)").evaluate(["é\ud83d"]) == '["é\\ud83d"]'
+
     def test_clone_and_transform_do_not_round_numbers(self):
         data = {"a": 0.1 + 0.2, "id": 1234567890123456789}
         assert jsonata.Jsonata("$clone($)").evaluate(data) == data

@@ -140,9 +140,11 @@ class Functions:
             return ""
 
         if prettify:
-            return json.dumps(arg, cls=Functions.Encoder, indent="  ")
+            res = json.dumps(arg, cls=Functions.Encoder, ensure_ascii=False, indent="  ")
         else:
-            return json.dumps(arg, cls=Functions.Encoder, separators=(',', ':'))
+            res = json.dumps(arg, cls=Functions.Encoder, ensure_ascii=False, separators=(',', ':'))
+        # Surrogates can't be encoded as UTF-8, so they stay escaped, as in JSON.stringify
+        return re.sub(r'[\ud800-\udfff]', lambda m: f'\\u{ord(m.group()):04x}', res)
 
     class Encoder(json.JSONEncoder):
         def encode(self, arg):
