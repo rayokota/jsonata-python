@@ -901,6 +901,8 @@ class Functions:
             raise jexception.JException("T0410", -1)
 
         # See https://stackoverflow.com/questions/946170/equivalent-javascript-functions-for-pythons-urllib-parse-quote-and-urllib-par
+        # Like decodeURI, keep the escapes of ; / ? : @ & = + $ , # which have a meaning in a URL
+        string = re.sub(r"%(?=2[346BCF]|3[ABDF]|40)", "%25", string, flags=re.IGNORECASE)
         return urllib.parse.unquote(string, errors="strict")
 
     @staticmethod
