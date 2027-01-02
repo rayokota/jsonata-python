@@ -161,6 +161,18 @@ class TestString:
         # An escaped backslash doesn't start a Unicode escape
         assert evaluate(r"'\\ud83d\\ude00'") == r"\ud83d\ude00"
 
+    def test_decode_url(self):
+        def decode(url):
+            return jsonata.Jsonata("$decodeUrl($)").evaluate(url)
+        # Escapes of the characters that have a meaning in a URL are kept, as in jsonata-js
+        assert decode("https://example.com/search?q=AT%26T%20caf%C3%A9&lang=en") == \
+            "https://example.com/search?q=AT%26T café&lang=en"
+        reserved = "%3B%2F%3F%3A%40%26%3D%2B%24%2C%23"
+        assert decode(reserved) == reserved
+        assert decode(reserved.lower()) == reserved.lower()
+        assert decode("%2526%25%21%27%28%29%2A") == "%26%!'()*"
+        assert jsonata.Jsonata("$decodeUrlComponent($)").evaluate(reserved) == ";/?:@&=+$,#"
+
     def test_replace(self):
         assert jsonata.Jsonata("$replace('hello', '.', '')").evaluate(None) == "hello"
         assert jsonata.Jsonata("$replace('hello', 'l', 'x')").evaluate(None) == "hexxo"
