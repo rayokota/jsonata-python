@@ -406,7 +406,7 @@ class Functions:
         if string is utils.Utils.NULL_VALUE:
             raise jexception.JException("T0410", -1)
 
-        return string.casefold()
+        return string.lower()
 
     #
     # Uppercase a string

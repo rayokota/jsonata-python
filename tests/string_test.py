@@ -130,6 +130,14 @@ class TestString:
     def test_map2(self):
         assert jsonata.Jsonata("$string($)").evaluate({"x": 1}) == "{\"x\":1}"
 
+    def test_lowercase(self):
+        def lowercase(string):
+            return jsonata.Jsonata("$lowercase($)").evaluate(string)
+        # Only the case changes, as in jsonata-js
+        assert lowercase("Hauptstraße 5") == "hauptstraße 5"
+        assert lowercase("ΟΔΟΣ") == "οδος"
+        assert lowercase("\ufb01t") == "\ufb01t"
+
     def test_power_errors(self):
         for args in ("10, 400", "-10, 401", "-1, 1.5", "0, -1"):
             with pytest.raises(jsonata.JException) as exc_info:
